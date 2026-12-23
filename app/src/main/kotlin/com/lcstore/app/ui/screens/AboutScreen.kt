@@ -158,13 +158,33 @@ fun AboutScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
+                            .clickable { openUrl("https://yunyu614.github.io/lc-store/") }
+                            .padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("官方网站与下载页", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                text = "https://yunyu614.github.io/lc-store/",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        Icon(Icons.Rounded.OpenInNew, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
                             .clickable { openUrl("https://github.com/yunyu614/lc-store") }
                             .padding(vertical = 8.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("GitHub 项目主页", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("GitHub 开源仓库", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(
                                 text = "https://github.com/yunyu614/lc-store",
                                 style = MaterialTheme.typography.bodyMedium,
@@ -220,11 +240,16 @@ fun AboutScreen(
                         Text("开源致谢与引用", style = MaterialTheme.typography.titleMedium)
                     }
                     val credits = listOf(
-                        Triple("BeiChen-CN/Trove", "多源协议与底层安装引擎参考", "https://github.com/BeiChen-CN/Trove"),
-                        Triple("AuroraOSS/gplayapi", "Google Play 协议客户端（GPL-3.0-or-later）", "https://gitlab.com/AuroraOSS/gplayapi"),
+                        Triple("BeiChen-CN/Trove", "核心功能灵感、多源聚合与底层安装框架参考", "https://github.com/BeiChen-CN/Trove"),
+                        Triple("AuroraOSS/gplayapi", "Google Play 商店协议支持（GPL-3.0-or-later）", "https://gitlab.com/AuroraOSS/gplayapi"),
                         Triple("RikkaApps/Shizuku", "免 Root 系统级静默安装框架", "https://github.com/RikkaApps/Shizuku"),
                         Triple("iamr0s/Dhizuku", "设备所有者静默安装支持", "https://github.com/iamr0s/Dhizuku"),
-                        Triple("LSPosed/AndroidHiddenApiBypass", "Android 隐藏 API 兼容支持", "https://github.com/LSPosed/AndroidHiddenApiBypass"),
+                        Triple("chrisbanes/haze", "液态玻璃与实时毛玻璃模糊视效", "https://github.com/chrisbanes/haze"),
+                        Triple("LSPosed/AndroidHiddenApiBypass", "Android 隐藏接口兼容支持", "https://github.com/LSPosed/AndroidHiddenApiBypass"),
+                        Triple("coil-kt/coil", "应用图标与详情截图高效加载", "https://github.com/coil-kt/coil"),
+                        Triple("JetBrains/ktor & square/okhttp", "多源网络请求与断点续传下载引擎", "https://github.com/ktorio/ktor"),
+                        Triple("InsertKoinIO/koin", "轻量级依赖注入框架", "https://github.com/InsertKoinIO/koin"),
+                        Triple("F-Droid / IzzyOnDroid / LSPosed", "开放的自由软件与模块仓库生态", "https://f-droid.org"),
                     )
                     credits.forEachIndexed { idx, (name, desc, link) ->
                         if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
