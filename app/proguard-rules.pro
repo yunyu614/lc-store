@@ -1,0 +1,7 @@
+-keepattributes *Annotation*, Signature, InnerClasses, EnclosingMethod
+-keep class com.lcstore.app.data.** { *; }
+-keep class com.lcstore.app.domain.** { *; }
+-keep class com.aurora.gplayapi.** { *; }
+-keep class rikka.shizuku.** { *; }
+-dontwarn org.bouncycastle.**
+-dontwarn kotlin.annotations.jvm.**

@@ -1,0 +1,127 @@
+package com.lcstore.app.data.repository
+
+import android.content.Context
+import android.content.pm.ApplicationInfo
+import android.os.Build
+import com.lcstore.app.data.install.HyperOsFocusCapability
+import com.lcstore.app.data.local.PreferenceChanges
+import com.lcstore.app.data.local.PreferencesDataSource
+import com.lcstore.app.data.local.preferences.InstallerPreferenceKeys
+import com.lcstore.app.domain.model.installer.InstallerMode
+import com.lcstore.app.domain.repository.InstallerPreferencesRepository
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+internal class InstallerPreferencesRepositoryImpl(
+    private val context: Context,
+    private val preferences: PreferencesDataSource,
+) : InstallerPreferencesRepository {
+    private val migrationMutex = Mutex()
+
+    override suspend fun mode(): InstallerMode =
+        InstallerMode.fromKey(preferences.read(InstallerPreferenceKeys.Mode))
+
+    override suspend fun setMode(mode: InstallerMode) {
+        preferences.put(InstallerPreferenceKeys.Mode, mode.key)
+    }
+
+    override suspend fun thirdPartyInstallerPackage(): String =
+        preferences.read(InstallerPreferenceKeys.ThirdPartyInstallerPackage).orEmpty()
+
+    override suspend fun setThirdPartyInstallerPackage(packageName: String) {
+        preferences.put(InstallerPreferenceKeys.ThirdPartyInstallerPackage, packageName)
+    }
+
+    override suspend fun saveToDownloads(): Boolean {
+        migrateSavePreference()
+        return preferences.read(InstallerPreferenceKeys.SaveToDownloads)
+    }
+
+    override suspend fun setSaveToDownloads(enabled: Boolean) {
+        migrateSavePreference()
+        preferences.put(InstallerPreferenceKeys.SaveToDownloads, enabled)
+    }
+
+    override suspend fun deleteAfterUpdate(): Boolean =
+        preferences.read(InstallerPreferenceKeys.DeleteAfterUpdate)
+
+    override suspend fun setDeleteAfterUpdate(enabled: Boolean) {
+        preferences.put(InstallerPreferenceKeys.DeleteAfterUpdate, enabled)
+    }
+
+    override fun userActionNotRequiredConfigurable(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                context.applicationInfo.flags and SYSTEM_APP_FLAGS == 0
+
+    override suspend fun userActionNotRequiredEnabled(): Boolean =
+        preferences.read(InstallerPreferenceKeys.UserActionNotRequired)
+
+    override suspend fun setUserActionNotRequiredEnabled(enabled: Boolean) {
+        preferences.put(InstallerPreferenceKeys.UserActionNotRequired, enabled)
+    }
+
+    override fun downloadConcurrencySupported(): Boolean = true
+    override fun downloadConcurrency() = preferences.observe(InstallerPreferenceKeys.DownloadConcurrency)
+        .map { it?.toIntOrNull()?.coerceIn(1, 8) ?: 3 }
+    override suspend fun setDownloadConcurrency(count: Int) {
+        preferences.put(InstallerPreferenceKeys.DownloadConcurrency, count.coerceIn(1, 8).toString())
+    }
+
+    override suspend fun systemDownloadEnabled() = preferences.read(InstallerPreferenceKeys.SystemDownload)
+    override suspend fun setSystemDownloadEnabled(enabled: Boolean) = preferences.put(InstallerPreferenceKeys.SystemDownload, enabled)
+
+    override fun parallelDownloadSupported(): Boolean = true
+    override suspend fun parallelDownloadEnabled(): Boolean = preferences.read(InstallerPreferenceKeys.ParallelDownload)
+    override suspend fun setParallelDownloadEnabled(enabled: Boolean) { preferences.put(InstallerPreferenceKeys.ParallelDownload, enabled) }
+    override suspend fun parallelDownloadConnections(): Int = preferences.read(InstallerPreferenceKeys.ParallelConnections)?.toIntOrNull()?.coerceIn(2, 8) ?: 4
+    override suspend fun setParallelDownloadConnections(count: Int) { preferences.put(InstallerPreferenceKeys.ParallelConnections, count.coerceIn(2, 8).toString()) }
+
+    override fun deltaUpdateSupported(): Boolean = true
+
+    override suspend fun deltaUpdateEnabled(): Boolean =
+        deltaUpdateSupported() && preferences.read(InstallerPreferenceKeys.DeltaUpdate)
+
+    override suspend fun setDeltaUpdateEnabled(enabled: Boolean) {
+        preferences.put(InstallerPreferenceKeys.DeltaUpdate, enabled && deltaUpdateSupported())
+    }
+
+    override suspend fun deltaFallbackNoticeEnabled(): Boolean =
+        preferences.read(InstallerPreferenceKeys.DeltaFallbackNotice)
+
+    override suspend fun setDeltaFallbackNoticeEnabled(enabled: Boolean) {
+        preferences.put(InstallerPreferenceKeys.DeltaFallbackNotice, enabled)
+    }
+
+    override fun focusNotificationSupported(): Boolean =
+        HyperOsFocusCapability.supportsFocus(context)
+
+    override fun xiaomiIslandSupported(): Boolean =
+        HyperOsFocusCapability.isIslandMode(context)
+
+    override suspend fun xiaomiIslandOptimizationEnabled(): Boolean =
+        preferences.read(InstallerPreferenceKeys.XiaomiIslandOptimization)
+
+    override suspend fun setXiaomiIslandOptimizationEnabled(enabled: Boolean) {
+        preferences.put(InstallerPreferenceKeys.XiaomiIslandOptimization, enabled)
+    }
+
+    private suspend fun migrateSavePreference() = migrationMutex.withLock {
+        if (preferences.read(InstallerPreferenceKeys.SaveToDownloadsMigrated)) return@withLock
+        val legacyDeleteAfterInstall = preferences.read(InstallerPreferenceKeys.LegacyDeleteAfterInstall)
+        preferences.update(
+            InstallerPreferenceKeys.SaveToDownloads.namespace,
+            PreferenceChanges(
+                booleans = mapOf(
+                    InstallerPreferenceKeys.SaveToDownloads to !legacyDeleteAfterInstall,
+                    InstallerPreferenceKeys.SaveToDownloadsMigrated to true,
+                    InstallerPreferenceKeys.LegacyDeleteAfterInstall to null,
+                )
+            ),
+        )
+    }
+
+    private companion object {
+        const val SYSTEM_APP_FLAGS = ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP
+    }
+}
