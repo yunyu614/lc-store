@@ -15,6 +15,11 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
@@ -49,16 +54,35 @@ fun OpenSourceScreen(
     onSelectSource: (AppSource) -> Unit,
     onToggleGithubSort: (Boolean) -> Unit,
     onRefresh: () -> Unit,
+    onLoadMore: () -> Unit,
     onOpenGithubRepo: (GithubRankingEntry) -> Unit,
     onOpenAppDetail: (MarketAppInfo) -> Unit,
     onDownloadApp: (MarketAppInfo) -> Unit,
 ) {
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(listState, state.activeSource, state.hasMore, state.isLoadingMore) {
+        snapshotFlow {
+            val total = listState.layoutInfo.totalItemsCount
+            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            total > 4 && lastVisible >= total - 3
+        }
+            .distinctUntilChanged()
+            .filter { it }
+            .collect {
+                if (state.hasMore && !state.isLoading && !state.isLoadingMore) {
+                    onLoadMore()
+                }
+            }
+    }
+
     LazyColumn(
+        state = listState,
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 112.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item {
@@ -276,6 +300,47 @@ fun OpenSourceScreen(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
                             )
                         }
+                    }
+                }
+            }
+        }
+
+        // Load More Footer
+        if (!state.isLoading && (state.githubEntries.isNotEmpty() || state.apps.isNotEmpty())) {
+            item {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (state.isLoadingMore) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Text("正在加载更多开源项目…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    } else if (state.hasMore) {
+                        Surface(
+                            onClick = onLoadMore,
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                        ) {
+                            Text(
+                                text = "加载更多开源应用",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 9.dp),
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = "已加载全部内容",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }

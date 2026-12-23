@@ -1,7 +1,10 @@
 package com.lcstore.app.ui
 
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -10,23 +13,29 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.currentBackStackEntryAsState
-import androidx.navigation.compose.rememberNavController
+import com.lcstore.app.domain.model.install.InstallUserAction
 import com.lcstore.app.domain.model.market.MarketAppInfo
-import com.lcstore.app.ui.components.FloatingGlassNavDock
+import com.lcstore.app.ui.components.LCStoreBottomBar
 import com.lcstore.app.ui.components.NavTabItem
+import com.lcstore.app.ui.screens.AboutScreen
 import com.lcstore.app.ui.screens.AppDetailScreen
 import com.lcstore.app.ui.screens.DiscoverScreen
 import com.lcstore.app.ui.screens.HubScreen
@@ -42,14 +51,19 @@ private object Routes {
     const val SEARCH = "search"
     const val OPEN_SOURCE = "open_source"
     const val HUB = "hub"
-    const val DETAIL = "detail"
-    const val SETTINGS = "settings"
+}
+
+private enum class OverlayPage {
+    DETAIL,
+    SETTINGS,
+    ABOUT,
 }
 
 @Composable
 fun LCStoreApp(
     viewModel: LCStoreViewModel = koinViewModel(),
 ) {
+    val context = LocalContext.current
     val discoverState by viewModel.discover.collectAsStateWithLifecycle()
     val searchState by viewModel.search.collectAsStateWithLifecycle()
     val openSourceState by viewModel.openSource.collectAsStateWithLifecycle()
@@ -59,10 +73,13 @@ fun LCStoreApp(
     val downloadStates by viewModel.downloadStates.collectAsStateWithLifecycle()
     val favorites by viewModel.favorites.collectAsStateWithLifecycle()
     val toastMessage by viewModel.toastMessage.collectAsStateWithLifecycle()
+    val repoPendingAction by viewModel.pendingUserAction.collectAsStateWithLifecycle()
+    val localPendingAction by viewModel.localPermissionPrompt.collectAsStateWithLifecycle()
 
-    val navController = rememberNavController()
-    val backStack by navController.currentBackStackEntryAsState()
-    val currentRoute = backStack?.destination?.route ?: Routes.DISCOVER
+    val activePermissionAction = localPendingAction ?: repoPendingAction
+
+    var selectedTab by rememberSaveable { mutableStateOf(Routes.DISCOVER) }
+    val overlayStack = remember { mutableStateListOf<OverlayPage>() }
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(toastMessage) {
@@ -71,7 +88,29 @@ fun LCStoreApp(
         viewModel.consumeToast()
     }
 
-    val topLevelRoutes = setOf(Routes.DISCOVER, Routes.SEARCH, Routes.OPEN_SOURCE, Routes.HUB)
+    BackHandler(enabled = overlayStack.isNotEmpty()) {
+        overlayStack.removeAt(overlayStack.lastIndex)
+    }
+
+    fun openDetail(app: MarketAppInfo) {
+        viewModel.openAppDetail(app)
+        overlayStack.add(OverlayPage.DETAIL)
+    }
+
+    fun openUnknownSourcesSettings() {
+        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${context.packageName}"),
+            )
+        } else {
+            Intent(Settings.ACTION_SECURITY_SETTINGS)
+        }.apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(intent) }
+    }
+
     val navTabs = listOf(
         NavTabItem(Routes.DISCOVER, "发现", Icons.Rounded.AutoAwesome),
         NavTabItem(Routes.SEARCH, "搜索", Icons.Rounded.Search),
@@ -84,155 +123,208 @@ fun LCStoreApp(
         ),
     )
 
-    fun navigateTop(route: String) {
-        if (currentRoute == route) return
-        navController.navigate(route) {
-            popUpTo(Routes.DISCOVER) { saveState = true }
-            launchSingleTop = true
-            restoreState = true
-        }
-    }
-
-    fun openDetail(app: MarketAppInfo) {
-        viewModel.openAppDetail(app)
-        navController.navigate(Routes.DETAIL)
-    }
-
     LCStoreTheme(
         themeMode = settingsState.themeMode,
         amoledBlack = settingsState.amoledBlack,
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            NavHost(
-                navController = navController,
-                startDestination = Routes.DISCOVER,
-                enterTransition = { fadeIn() },
-                exitTransition = { fadeOut() },
+        val currentOverlay = overlayStack.lastOrNull()
+
+        Scaffold(
+            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+            bottomBar = {
+                if (currentOverlay == null) {
+                    LCStoreBottomBar(
+                        items = navTabs,
+                        selectedRoute = selectedTab,
+                        onSelect = { route -> selectedTab = route },
+                    )
+                }
+            },
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(bottom = if (currentOverlay == null) innerPadding.calculateBottomPadding() else innerPadding.calculateBottomPadding()),
             ) {
-                composable(Routes.DISCOVER) {
-                    DiscoverScreen(
-                        state = discoverState,
-                        updateCount = hubState.updates.size,
-                        favoriteCount = favorites.size,
-                        onSelectSource = viewModel::selectDiscoverSource,
-                        onRefresh = viewModel::refreshDiscover,
-                        onOpenSearch = { navigateTop(Routes.SEARCH) },
-                        onOpenOpenSource = { navigateTop(Routes.OPEN_SOURCE) },
-                        onOpenHub = { navigateTop(Routes.HUB) },
-                        onOpenSettings = { navController.navigate(Routes.SETTINGS) },
-                        onOpenAppDetail = ::openDetail,
-                        onDownloadApp = { viewModel.startDownload(it) },
-                    )
-                }
+                when (currentOverlay) {
+                    OverlayPage.DETAIL -> {
+                        val pkg = detailState.app?.packageName.orEmpty()
+                        AppDetailScreen(
+                            state = detailState,
+                            downloadState = downloadStates[pkg],
+                            onBack = { if (overlayStack.isNotEmpty()) overlayStack.removeAt(overlayStack.lastIndex) },
+                            onToggleFavorite = viewModel::toggleFavorite,
+                            onDownload = { viewModel.startDownload(it) },
+                            onInstallDownloaded = viewModel::installDownloaded,
+                            onLaunchApp = viewModel::launchInstalledApp,
+                            onLoadHistory = viewModel::loadHistoricalVersions,
+                            onDownloadHistory = viewModel::downloadHistoricalVersion,
+                            onLoadComments = viewModel::loadComments,
+                            onTranslateIntro = viewModel::translateIntroduction,
+                        )
+                    }
 
-                composable(Routes.SEARCH) {
-                    SearchScreen(
-                        state = searchState,
-                        onQueryChange = viewModel::updateSearchQuery,
-                        onSearch = viewModel::performSearch,
-                        onToggleSource = viewModel::toggleSearchSource,
-                        onToggleFilterAds = viewModel::toggleFilterAds,
-                        onClearHistory = viewModel::clearSearchHistory,
-                        onOpenAppDetail = ::openDetail,
-                        onDownloadApp = { viewModel.startDownload(it) },
-                    )
-                }
+                    OverlayPage.SETTINGS -> {
+                        SettingsScreen(
+                            state = settingsState,
+                            onBack = { if (overlayStack.isNotEmpty()) overlayStack.removeAt(overlayStack.lastIndex) },
+                            onOpenAbout = { overlayStack.add(OverlayPage.ABOUT) },
+                            onSetThemeMode = viewModel::setThemeMode,
+                            onSetAmoledBlack = viewModel::setAmoledBlack,
+                            onSetInstallerMode = viewModel::setInstallerMode,
+                            onSetSaveToDownloads = viewModel::setSaveToDownloads,
+                            onSetDeltaUpdate = viewModel::setDeltaUpdateEnabled,
+                        )
+                    }
 
-                composable(Routes.OPEN_SOURCE) {
-                    OpenSourceScreen(
-                        state = openSourceState,
-                        onSelectSource = viewModel::selectOpenSource,
-                        onToggleGithubSort = viewModel::toggleGithubSort,
-                        onRefresh = viewModel::refreshOpenSource,
-                        onOpenGithubRepo = { entry ->
-                            viewModel.openGithubRepoDetail(entry)
-                            navController.navigate(Routes.DETAIL)
-                        },
-                        onOpenAppDetail = ::openDetail,
-                        onDownloadApp = { viewModel.startDownload(it) },
-                    )
-                }
+                    OverlayPage.ABOUT -> {
+                        AboutScreen(
+                            onBack = { if (overlayStack.isNotEmpty()) overlayStack.removeAt(overlayStack.lastIndex) },
+                        )
+                    }
 
-                composable(Routes.HUB) {
-                    HubScreen(
-                        state = hubState,
-                        downloads = downloadStates,
-                        favorites = favorites,
-                        onCheckUpdates = viewModel::checkUpdates,
-                        onUpdateAll = viewModel::updateAllApps,
-                        onToggleUpdateSource = viewModel::toggleUpdateSource,
-                        onDownloadUpdate = { viewModel.startDownload(it, isUpdate = true) },
-                        onInstallDownloaded = viewModel::installDownloaded,
-                        onCancelDownload = viewModel::cancelDownload,
-                        onClearDownload = viewModel::clearDownload,
-                        onOpenAppDetail = ::openDetail,
-                        onOpenFavorite = { fav ->
-                            openDetail(
-                                MarketAppInfo(
-                                    appId = fav.appId,
-                                    packageName = fav.packageName,
-                                    displayName = fav.displayName,
-                                    publisherName = "",
-                                    versionName = "",
-                                    versionCode = 0L,
-                                    icon = fav.icon,
-                                    apkSize = 0L,
-                                    ratingScore = 0.0,
-                                    openLink = fav.openLink,
-                                    source = fav.source,
-                                ),
+                    null -> {
+                        when (selectedTab) {
+                            Routes.DISCOVER -> DiscoverScreen(
+                                state = discoverState,
+                                updateCount = hubState.updates.size,
+                                favoriteCount = favorites.size,
+                                onSelectSource = viewModel::selectDiscoverSource,
+                                onRefresh = viewModel::refreshDiscover,
+                                onOpenSearch = { selectedTab = Routes.SEARCH },
+                                onOpenOpenSource = { selectedTab = Routes.OPEN_SOURCE },
+                                onOpenHub = { selectedTab = Routes.HUB },
+                                onOpenSettings = { overlayStack.add(OverlayPage.SETTINGS) },
+                                onOpenAppDetail = ::openDetail,
+                                onDownloadApp = { viewModel.startDownload(it) },
                             )
-                        },
-                        onOpenSettings = { navController.navigate(Routes.SETTINGS) },
-                    )
-                }
 
-                composable(Routes.DETAIL) {
-                    val pkg = detailState.app?.packageName.orEmpty()
-                    AppDetailScreen(
-                        state = detailState,
-                        downloadState = downloadStates[pkg],
-                        onBack = { navController.popBackStack() },
-                        onToggleFavorite = viewModel::toggleFavorite,
-                        onDownload = { viewModel.startDownload(it) },
-                        onInstallDownloaded = viewModel::installDownloaded,
-                        onLaunchApp = viewModel::launchInstalledApp,
-                        onLoadHistory = viewModel::loadHistoricalVersions,
-                        onDownloadHistory = viewModel::downloadHistoricalVersion,
-                        onLoadComments = viewModel::loadComments,
-                        onTranslateIntro = viewModel::translateIntroduction,
-                    )
-                }
+                            Routes.SEARCH -> SearchScreen(
+                                state = searchState,
+                                onQueryChange = viewModel::updateSearchQuery,
+                                onSearch = viewModel::performSearch,
+                                onToggleSource = viewModel::toggleSearchSource,
+                                onToggleFilterAds = viewModel::toggleFilterAds,
+                                onClearHistory = viewModel::clearSearchHistory,
+                                onOpenAppDetail = ::openDetail,
+                                onDownloadApp = { viewModel.startDownload(it) },
+                            )
 
-                composable(Routes.SETTINGS) {
-                    SettingsScreen(
-                        state = settingsState,
-                        onBack = { navController.popBackStack() },
-                        onSetThemeMode = viewModel::setThemeMode,
-                        onSetAmoledBlack = viewModel::setAmoledBlack,
-                        onSetInstallerMode = viewModel::setInstallerMode,
-                        onSetSaveToDownloads = viewModel::setSaveToDownloads,
-                        onSetDeltaUpdate = viewModel::setDeltaUpdateEnabled,
-                    )
+                            Routes.OPEN_SOURCE -> OpenSourceScreen(
+                                state = openSourceState,
+                                onSelectSource = viewModel::selectOpenSource,
+                                onToggleGithubSort = viewModel::toggleGithubSort,
+                                onRefresh = viewModel::refreshOpenSource,
+                                onLoadMore = viewModel::loadMoreOpenSource,
+                                onOpenGithubRepo = { entry ->
+                                    viewModel.openGithubRepoDetail(entry)
+                                    overlayStack.add(OverlayPage.DETAIL)
+                                },
+                                onOpenAppDetail = ::openDetail,
+                                onDownloadApp = { viewModel.startDownload(it) },
+                            )
+
+                            Routes.HUB -> HubScreen(
+                                state = hubState,
+                                downloads = downloadStates,
+                                favorites = favorites,
+                                onCheckUpdates = viewModel::checkUpdates,
+                                onUpdateAll = viewModel::updateAllApps,
+                                onToggleUpdateSource = viewModel::toggleUpdateSource,
+                                onDownloadUpdate = { viewModel.startDownload(it, isUpdate = true) },
+                                onInstallDownloaded = viewModel::installDownloaded,
+                                onCancelDownload = viewModel::cancelDownload,
+                                onClearDownload = viewModel::clearDownload,
+                                onOpenAppDetail = ::openDetail,
+                                onOpenFavorite = { fav ->
+                                    openDetail(
+                                        MarketAppInfo(
+                                            appId = fav.appId,
+                                            packageName = fav.packageName,
+                                            displayName = fav.displayName,
+                                            publisherName = "",
+                                            versionName = "",
+                                            versionCode = 0L,
+                                            icon = fav.icon,
+                                            apkSize = 0L,
+                                            ratingScore = 0.0,
+                                            openLink = fav.openLink,
+                                            source = fav.source,
+                                        ),
+                                    )
+                                },
+                                onOpenSettings = { overlayStack.add(OverlayPage.SETTINGS) },
+                            )
+                        }
+                    }
                 }
             }
+        }
 
-            // Floating Glass Bottom Navigation Dock on Top-Level Screens
-            if (currentRoute in topLevelRoutes) {
-                FloatingGlassNavDock(
-                    items = navTabs,
-                    selectedRoute = currentRoute,
-                    onSelect = ::navigateTop,
-                    modifier = Modifier.align(Alignment.BottomCenter),
+        // Native Chinese Permission & Install Error Dialog
+        when (val action = activePermissionAction) {
+            InstallUserAction.GrantUnknownSourcesPermission -> {
+                AlertDialog(
+                    onDismissRequest = { viewModel.consumePendingUserAction() },
+                    title = { Text("需要授予「安装未知应用」权限") },
+                    text = {
+                        Text("LC Store 需要获得系统「安装未知应用」权限后，才能为您安装下载的 APK 与开源模块。请点击下方按钮前往系统设置开启，开启后返回即可继续安装。")
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = {
+                                viewModel.consumePendingUserAction()
+                                openUnknownSourcesSettings()
+                            },
+                        ) {
+                            Text("前往系统设置开启")
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { viewModel.consumePendingUserAction() }) {
+                            Text("暂不开启")
+                        }
+                    },
                 )
             }
 
-            SnackbarHost(
-                hostState = snackbarHostState,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = if (currentRoute in topLevelRoutes) 92.dp else 20.dp),
-            )
+            is InstallUserAction.InstallationFailed -> {
+                val localizedMsg = if (action.message.contains("install unknown apps", ignoreCase = true)) {
+                    "尚未开启「安装未知应用」权限，请先前往系统设置授予 LC Store 安装权限。"
+                } else {
+                    action.message.ifBlank { "安装过程中发生未知错误，请稍后重试。" }
+                }
+                AlertDialog(
+                    onDismissRequest = { viewModel.consumePendingUserAction() },
+                    title = { Text("安装未完成") },
+                    text = { Text(localizedMsg) },
+                    confirmButton = {
+                        if (action.message.contains("install unknown apps", ignoreCase = true)) {
+                            Button(
+                                onClick = {
+                                    viewModel.consumePendingUserAction()
+                                    openUnknownSourcesSettings()
+                                },
+                            ) {
+                                Text("前往授权")
+                            }
+                        } else {
+                            Button(onClick = { viewModel.consumePendingUserAction() }) {
+                                Text("知道了")
+                            }
+                        }
+                    },
+                    dismissButton = {
+                        if (action.message.contains("install unknown apps", ignoreCase = true)) {
+                            TextButton(onClick = { viewModel.consumePendingUserAction() }) {
+                                Text("取消")
+                            }
+                        }
+                    },
+                )
+            }
+
+            null -> Unit
         }
     }
 }

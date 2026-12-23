@@ -41,6 +41,7 @@ import com.lcstore.app.ui.viewmodel.SettingsUiState
 fun SettingsScreen(
     state: SettingsUiState,
     onBack: () -> Unit,
+    onOpenAbout: () -> Unit,
     onSetThemeMode: (ThemeMode) -> Unit,
     onSetAmoledBlack: (Boolean) -> Unit,
     onSetInstallerMode: (InstallerMode) -> Unit,
@@ -210,19 +211,30 @@ fun SettingsScreen(
 
         // About LC Store
         item {
-            BentoCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 24.dp) {
+            BentoCard(
+                modifier = Modifier.fillMaxWidth(),
+                cornerRadius = 24.dp,
+                onClick = onOpenAbout,
+            ) {
                 Column(
                     modifier = Modifier.padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text("关于 LC Store", style = MaterialTheme.typography.titleMedium)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("关于 LC Store · 作者与免责声明", style = MaterialTheme.typography.titleMedium)
+                        Text("查看详情 →", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    }
                     Text(
                         text = "版本 v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · 已聚合 ${SourceCatalog.all.size} 个应用源",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.primary,
                     )
                     Text(
-                        text = "纯客户端多源聚合应用商店，零中转服务器，所有应用元数据与安装包均直连官方或开源软件仓库。",
+                        text = "点击查看开发者信息、GitHub 开源仓库链接、完整免责声明与开源致谢。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

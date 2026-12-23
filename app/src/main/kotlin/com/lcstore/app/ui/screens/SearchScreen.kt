@@ -224,7 +224,7 @@ fun SearchScreen(
         // Results / History / Loading
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 112.dp),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (state.isSearching) {
@@ -442,6 +442,19 @@ private fun AggregatedAppResultCard(
                     ) {
                         result.variants.take(3).forEach { v ->
                             SourcePill(source = v.source)
+                        }
+                        if (result.variants.any { it.source.capabilities.supportsHistoricalVersions }) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f),
+                            ) {
+                                Text(
+                                    text = "支持历史版本",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.tertiary,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                )
+                            }
                         }
                         if (result.variants.size > 3) {
                             Text(

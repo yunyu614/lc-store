@@ -32,8 +32,9 @@ jobs:
       - name: Rename APKs
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/release/*.apk dist/LCStore-v1.0.0-release.apk
-          cp app/build/outputs/apk/debug/*.apk dist/LCStore-v1.0.0-debug.apk
+          VERSION=$(grep 'versionName =' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
+          cp app/build/outputs/apk/release/*.apk "dist/LCStore-v${VERSION}-release.apk"
+          cp app/build/outputs/apk/debug/*.apk "dist/LCStore-v${VERSION}-debug.apk"
           ls -lh dist/
 
       - name: Upload APK Artifacts
@@ -48,6 +49,6 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" dist/LCStore-v1.0.0-release.apk dist/LCStore-v1.0.0-debug.apk \
+          gh release create "${GITHUB_REF_NAME}" dist/*.apk \
             --title "LC Store ${GITHUB_REF_NAME}" \
             --generate-notes

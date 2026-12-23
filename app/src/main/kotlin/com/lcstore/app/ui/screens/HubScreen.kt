@@ -88,7 +88,7 @@ fun HubScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 112.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         // Header
@@ -365,7 +365,12 @@ fun HubScreen(
                                             DownloadPhase.AWAITING_USER_ACTION -> "等待系统安装确认"
                                             DownloadPhase.DOWNLOADED -> "已下载完成，点击安装"
                                             DownloadPhase.PAUSED -> "已暂停"
-                                            DownloadPhase.FAILED -> task.errorMessage.ifBlank { "下载失败" }
+                                            DownloadPhase.FAILED -> when {
+                                                task.errorMessage.contains("install unknown apps", ignoreCase = true) ->
+                                                    "未开启「安装未知应用」权限，请先前往系统设置授权"
+                                                task.errorMessage.isNotBlank() -> task.errorMessage
+                                                else -> "下载或安装失败"
+                                            }
                                         }
                                         Text(
                                             text = statusText,

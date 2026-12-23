@@ -204,90 +204,92 @@ data class NavTabItem(
 )
 
 @Composable
-fun FloatingGlassNavDock(
+fun LCStoreBottomBar(
     items: List<NavTabItem>,
     selectedRoute: String,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 12.dp),
-        contentAlignment = Alignment.Center,
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
+        tonalElevation = 0.dp,
     ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .shadow(
-                    elevation = 20.dp,
-                    shape = RoundedCornerShape(32.dp),
-                    ambientColor = Color.Black.copy(alpha = 0.14f),
-                    spotColor = Color.Black.copy(alpha = 0.18f),
-                ),
-            shape = RoundedCornerShape(32.dp),
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)),
-        ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(0.75.dp)
+                    .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .navigationBarsPadding()
                     .padding(horizontal = 8.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.SpaceAround,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 items.forEach { item ->
                     val selected = item.route == selectedRoute
-                    val pillColor by animateColorAsState(
-                        targetValue = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                        label = "navPillColor",
+                    val indicatorColor by animateColorAsState(
+                        targetValue = if (selected) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            Color.Transparent
+                        },
+                        label = "barIndicator",
                     )
-                    val contentColor by animateColorAsState(
-                        targetValue = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        label = "navContentColor",
-                    )
-                    val horizontalPad by animateDpAsState(
-                        targetValue = if (selected) 16.dp else 12.dp,
-                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                        label = "navPad",
+                    val iconTint by animateColorAsState(
+                        targetValue = if (selected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        label = "barIconTint",
                     )
 
-                    Row(
+                    Column(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(24.dp))
-                            .background(pillColor)
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
                             .clickable { onSelect(item.route) }
-                            .padding(horizontal = horizontalPad, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
+                            .padding(vertical = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
-                        Box {
+                        Box(
+                            modifier = Modifier
+                                .width(52.dp)
+                                .height(30.dp)
+                                .clip(RoundedCornerShape(15.dp))
+                                .background(indicatorColor),
+                            contentAlignment = Alignment.Center,
+                        ) {
                             Icon(
                                 imageVector = item.icon,
                                 contentDescription = item.label,
-                                tint = contentColor,
-                                modifier = Modifier.size(20.dp),
+                                tint = iconTint,
+                                modifier = Modifier.size(21.dp),
                             )
-                            if (item.badgeCount > 0 && !selected) {
+                            if (item.badgeCount > 0) {
                                 Box(
                                     modifier = Modifier
                                         .align(Alignment.TopEnd)
+                                        .padding(top = 4.dp, end = 10.dp)
                                         .size(7.dp)
                                         .clip(CircleShape)
                                         .background(MaterialTheme.colorScheme.secondary),
                                 )
                             }
                         }
-                        if (selected) {
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = item.label,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = contentColor,
-                                maxLines = 1,
-                            )
-                        }
+                        Text(
+                            text = item.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = iconTint,
+                            maxLines = 1,
+                        )
                     }
                 }
             }

@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -64,6 +65,7 @@ import com.lcstore.app.ui.components.AppIconCard
 import com.lcstore.app.ui.components.BentoCard
 import com.lcstore.app.ui.components.FormatUtils
 import com.lcstore.app.ui.components.SourcePill
+import com.lcstore.app.ui.model.SourceCatalog
 import com.lcstore.app.ui.theme.AmberGold
 import com.lcstore.app.ui.viewmodel.DetailUiState
 
@@ -387,7 +389,27 @@ fun AppDetailScreen(
             }
 
             1 -> {
-                val historySource = if (app.source.capabilities.supportsHistoricalVersions) app.source else AppSource.WANDOUJIA
+                val historySources = listOf(
+                    AppSource.WANDOUJIA,
+                    AppSource.HAIS,
+                    AppSource.APPCHINA,
+                    AppSource.FDROID,
+                    AppSource.IZZYONDROID,
+                    AppSource.GOOGLE,
+                )
+                item {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(historySources) { src ->
+                            val meta = SourceCatalog.metaOf(src)
+                            FilterChip(
+                                selected = state.historySource == src,
+                                onClick = { onLoadHistory(src) },
+                                label = { Text(meta.shortTitle, style = MaterialTheme.typography.labelMedium) },
+                                shape = RoundedCornerShape(999.dp),
+                            )
+                        }
+                    }
+                }
                 if (state.isLoadingHistory) {
                     item {
                         Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
@@ -404,18 +426,11 @@ fun AppDetailScreen(
                             ) {
                                 Icon(Icons.Rounded.History, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
                                 Text("暂未找到历史版本", style = MaterialTheme.typography.titleMedium)
-                                Surface(
-                                    onClick = { onLoadHistory(AppSource.HAIS) },
-                                    shape = RoundedCornerShape(999.dp),
-                                    color = MaterialTheme.colorScheme.primaryContainer,
-                                ) {
-                                    Text(
-                                        text = "尝试从 HAIS 历史归档检索",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                                    )
-                                }
+                                Text(
+                                    text = state.historyError ?: "可点击上方芯片切换豌豆荚 / HAIS / 应用汇等历史源",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
                         }
                     }
@@ -436,7 +451,7 @@ fun AppDetailScreen(
                                     )
                                 }
                                 Surface(
-                                    onClick = { onDownloadHistory(historySource, ver) },
+                                    onClick = { onDownloadHistory(state.historySource, ver) },
                                     shape = RoundedCornerShape(999.dp),
                                     color = MaterialTheme.colorScheme.primaryContainer,
                                 ) {
