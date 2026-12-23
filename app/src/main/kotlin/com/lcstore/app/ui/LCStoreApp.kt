@@ -60,6 +60,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lcstore.app.domain.model.install.InstallUserAction
 import com.lcstore.app.domain.model.market.MarketAppInfo
 import com.lcstore.app.ui.components.FloatingLiquidGlassDock
+import com.lcstore.app.ui.components.FormatUtils
+import com.lcstore.app.ui.components.FrostedPillToast
 import com.lcstore.app.ui.components.NavTabItem
 import com.lcstore.app.ui.screens.AboutScreen
 import com.lcstore.app.ui.screens.AppDetailScreen
@@ -120,6 +122,7 @@ fun LCStoreApp(
     val installerCandidates by viewModel.installerCandidates.collectAsStateWithLifecycle()
     val favorites by viewModel.favorites.collectAsStateWithLifecycle()
     val toastMessage by viewModel.toastMessage.collectAsStateWithLifecycle()
+    val selfUpdate by viewModel.selfUpdate.collectAsStateWithLifecycle()
     val repoPendingAction by viewModel.pendingUserAction.collectAsStateWithLifecycle()
     val installerAlert by viewModel.installerAlert.collectAsStateWithLifecycle()
 
@@ -253,7 +256,7 @@ fun LCStoreApp(
                             onceIgnores = onceIgnores,
                             permanentIgnores = permanentIgnores,
                             onBack = ::popOverlay,
-                            onCheckUpdates = viewModel::checkUpdates,
+                            onCheckUpdates = { viewModel.checkUpdates(silent = false) },
                             onUpdateAll = viewModel::updateAllApps,
                             onToggleUpdateSource = viewModel::toggleUpdateSource,
                             onDownloadUpdate = { viewModel.startDownload(it, isUpdate = true) },
@@ -449,7 +452,46 @@ fun LCStoreApp(
                 hostState = snackbarHostState,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = if (showBottomDock) 92.dp else 20.dp),
+                    .padding(bottom = if (showBottomDock) 98.dp else 28.dp),
+            ) { data ->
+                FrostedPillToast(
+                    message = data.visuals.message,
+                    hazeState = hazeState,
+                )
+            }
+        }
+
+        // Silent-check LC Store Self-Update Dialog (only shown when a newer GitHub Release exists)
+        selfUpdate?.let { update ->
+            AlertDialog(
+                onDismissRequest = { viewModel.dismissSelfUpdate() },
+                title = { Text("发现 LC Store 新版本 ${update.tagName}") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (update.apkSize > 0L) {
+                            Text(
+                                text = "安装包大小：${FormatUtils.formatSize(update.apkSize)}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        Text(
+                            text = update.releaseNotes.ifBlank { "包含体验优化与稳定性修复，推荐立即更新。" }.take(600),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(onClick = { viewModel.startSelfUpdate() }) {
+                        Text("立即更新")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { viewModel.dismissSelfUpdate() }) {
+                        Text("稍后再说")
+                    }
+                },
             )
         }
 

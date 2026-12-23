@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.lcstore.app.BuildConfig
+import com.lcstore.app.domain.model.download.DownloadMeta
 import com.lcstore.app.domain.model.download.DownloadState
 import com.lcstore.app.domain.model.install.InstallUserAction
 import com.lcstore.app.domain.model.installed.InstalledPackage
@@ -52,6 +54,12 @@ import com.lcstore.app.ui.theme.ThemeMode
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -171,6 +179,15 @@ data class InstallerAlertState(
     val actionType: String = "none", // "unknown_sources", "shizuku", "none"
 )
 
+data class SelfUpdateInfo(
+    val versionName: String,
+    val tagName: String,
+    val releaseNotes: String,
+    val downloadUrl: String,
+    val apkSize: Long,
+    val htmlUrl: String,
+)
+
 @Serializable
 data class ExportedAppEntry(
     val packageName: String,
@@ -262,6 +279,9 @@ class LCStoreViewModel(
     private val _toastMessage = MutableStateFlow<String?>(null)
     val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
 
+    private val _selfUpdate = MutableStateFlow<SelfUpdateInfo?>(null)
+    val selfUpdate: StateFlow<SelfUpdateInfo?> = _selfUpdate.asStateFlow()
+
     private val _savedPackages = MutableStateFlow<List<SavedPackage>>(emptyList())
     val savedPackages: StateFlow<List<SavedPackage>> = _savedPackages.asStateFlow()
 
@@ -297,6 +317,10 @@ class LCStoreViewModel(
         refreshGithubQuota()
         refreshSavedPackages()
         loadInstallerCandidates()
+        if (_settings.value.eulaAccepted) {
+            checkUpdates(silent = true)
+            checkSelfUpdate()
+        }
 
         // Keep Download Center saved packages & installed apps in sync in real time
         viewModelScope.launch {
@@ -406,6 +430,95 @@ class LCStoreViewModel(
         uiPrefs.edit().putBoolean("eula_accepted", true).apply()
         _settings.update { it.copy(eulaAccepted = true) }
         loadInstalledApps()
+        checkUpdates(silent = true)
+        checkSelfUpdate()
+    }
+
+    fun dismissSelfUpdate() {
+        _selfUpdate.value = null
+    }
+
+    fun startSelfUpdate() {
+        val info = _selfUpdate.value ?: return
+        _selfUpdate.value = null
+        viewModelScope.launch {
+            if (!verifyCurrentInstallerReady()) return@launch
+            val meta = DownloadMeta(
+                appId = 0L,
+                packageName = context.packageName,
+                displayName = "LC Store",
+                versionName = info.versionName,
+                versionCode = BuildConfig.VERSION_CODE.toLong() + 1L,
+                url = info.downloadUrl,
+                size = info.apkSize,
+                source = AppSource.GITHUB,
+            )
+            downloads.start(meta, installAfterDownload = true)
+            showToast("正在下载 LC Store ${info.tagName}…")
+        }
+    }
+
+    private fun checkSelfUpdate() {
+        viewModelScope.launch {
+            val latest = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { fetchLatestSelfRelease() }.getOrNull()
+            } ?: return@launch
+            if (isRemoteVersionNewer(latest.versionName, BuildConfig.VERSION_NAME)) {
+                _selfUpdate.value = latest
+            }
+        }
+    }
+
+    private fun fetchLatestSelfRelease(): SelfUpdateInfo? {
+        val conn = (URL("https://api.github.com/repos/yunyu614/lc-store/releases/latest").openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 8000
+            readTimeout = 8000
+            setRequestProperty("Accept", "application/vnd.github+json")
+            setRequestProperty("User-Agent", "LCStore/${BuildConfig.VERSION_NAME}")
+        }
+        return try {
+            if (conn.responseCode !in 200..299) return null
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            val root = exportJson.parseToJsonElement(body).jsonObject
+            val tagName = root["tag_name"]?.jsonPrimitive?.content.orEmpty().trim()
+            if (tagName.isBlank()) return null
+            val cleanVersion = tagName.removePrefix("v").removePrefix("V")
+            val notes = root["body"]?.jsonPrimitive?.content.orEmpty().trim()
+            val htmlUrl = root["html_url"]?.jsonPrimitive?.content.orEmpty()
+            val assets = root["assets"]?.jsonArray.orEmpty()
+            val apkAsset = assets.map { it.jsonObject }.firstOrNull { asset ->
+                val name = asset["name"]?.jsonPrimitive?.content.orEmpty()
+                name.endsWith(".apk", ignoreCase = true) && !name.contains("debug", ignoreCase = true)
+            } ?: assets.map { it.jsonObject }.firstOrNull { asset ->
+                asset["name"]?.jsonPrimitive?.content.orEmpty().endsWith(".apk", ignoreCase = true)
+            } ?: return null
+            val downloadUrl = apkAsset["browser_download_url"]?.jsonPrimitive?.content.orEmpty()
+            if (downloadUrl.isBlank()) return null
+            val apkSize = apkAsset["size"]?.jsonPrimitive?.longOrNull ?: 0L
+            SelfUpdateInfo(
+                versionName = cleanVersion,
+                tagName = tagName,
+                releaseNotes = notes,
+                downloadUrl = downloadUrl,
+                apkSize = apkSize,
+                htmlUrl = htmlUrl,
+            )
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun isRemoteVersionNewer(remote: String, local: String): Boolean {
+        val rParts = remote.removePrefix("v").removePrefix("V").substringBefore('-').split('.').map { it.toIntOrNull() ?: 0 }
+        val lParts = local.removePrefix("v").removePrefix("V").substringBefore('-').split('.').map { it.toIntOrNull() ?: 0 }
+        val maxLen = maxOf(rParts.size, lParts.size)
+        for (i in 0 until maxLen) {
+            val r = rParts.getOrElse(i) { 0 }
+            val l = lParts.getOrElse(i) { 0 }
+            if (r != l) return r > l
+        }
+        return false
     }
 
     fun setConfirmInstallerOnInstall(enabled: Boolean) {
@@ -1074,7 +1187,7 @@ class LCStoreViewModel(
         }
     }
 
-    fun checkUpdates() {
+    fun checkUpdates(silent: Boolean = false) {
         updateJob?.cancel()
         updateJob = viewModelScope.launch {
             val sources = _mine.value.updateSources.toList()
@@ -1116,10 +1229,10 @@ class LCStoreViewModel(
                 it.copy(
                     isCheckingUpdates = false,
                     checkingLabel = "",
-                    updateError = if (merged.isEmpty() && errors.isNotEmpty()) errors.first() else null,
+                    updateError = if (merged.isEmpty() && errors.isNotEmpty() && !silent) errors.first() else null,
                 )
             }
-            if (merged.isEmpty() && errors.isEmpty()) showToast("所有应用均已是最新版本")
+            if (!silent && merged.isEmpty() && errors.isEmpty()) showToast("所有应用均已是最新版本")
         }
     }
 

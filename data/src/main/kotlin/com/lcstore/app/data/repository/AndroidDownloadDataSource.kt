@@ -398,8 +398,20 @@ internal class AndroidDownloadDataSource(
             return
         }
 
+        // Guard against stray/duplicate failure broadcasts on OEM ROMs when the target version
+        // actually installed successfully right before this callback arrived.
+        val installedVersion = runCatching {
+            packages.freshInstalledVersionCode(record.request.packageName)
+        }.getOrNull()
+        if (record.request.versionCode > 0L && installedVersion != null && installedVersion >= record.request.versionCode) {
+            if (packageChanges.onPackageChanged(record.request.packageName, installed = true)) {
+                onPackageChanged(record.request.packageName)
+            }
+            return
+        }
+
         val hasSavedPackage = record.savedPackageId != null
-        val failureMessage = message ?: "Installation failed ($status)"
+        val failureMessage = localizedInstallFailureMessage(status, message)
         val shouldShowFailure = status != PackageInstaller.STATUS_FAILURE_ABORTED
         recordFailure(
             taskId = taskId,
@@ -411,6 +423,16 @@ internal class AndroidDownloadDataSource(
                 errorMessage = failureMessage,
             )
         }
+    }
+
+    private fun localizedInstallFailureMessage(status: Int, rawMessage: String?): String = when (status) {
+        PackageInstaller.STATUS_FAILURE_ABORTED -> "已取消安装"
+        PackageInstaller.STATUS_FAILURE_CONFLICT -> "安装冲突：与本机已安装应用签名不一致，请先卸载旧版后再安装"
+        PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> "设备不兼容：该安装包不支持当前系统版本或处理器架构"
+        PackageInstaller.STATUS_FAILURE_STORAGE -> "存储空间不足，请清理手机空间后重试"
+        PackageInstaller.STATUS_FAILURE_INVALID -> "安装包损坏或解析失败，请重新下载"
+        PackageInstaller.STATUS_FAILURE_BLOCKED -> "安装被系统安全策略拦截，请在系统设置中允许安装"
+        else -> rawMessage?.takeIf { it.isNotBlank() } ?: "安装未完成（状态码 $status）"
     }
 
     override suspend fun onPackageChanged(packageName: String) {

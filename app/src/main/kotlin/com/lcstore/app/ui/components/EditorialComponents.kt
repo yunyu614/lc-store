@@ -311,51 +311,52 @@ fun FloatingLiquidGlassDock(
     val isDark = MaterialTheme.colorScheme.background.red < 0.2f
     val capsuleBorder = Brush.verticalGradient(
         colors = if (isDark) {
-            listOf(Color.White.copy(alpha = 0.18f), Color.White.copy(alpha = 0.04f))
+            listOf(Color.White.copy(alpha = 0.20f), Color.White.copy(alpha = 0.05f))
         } else {
-            listOf(Color.White.copy(alpha = 0.85f), Color.Black.copy(alpha = 0.05f))
+            listOf(Color.White.copy(alpha = 0.78f), Color.Black.copy(alpha = 0.06f))
         },
     )
+    // High-transparency Liquid Glass tint so underlying content remains clearly visible
     val capsuleFill = if (isDark) {
-        Color(0xFF141822).copy(alpha = 0.30f)
+        Color(0xFF121620).copy(alpha = 0.16f)
     } else {
-        Color.White.copy(alpha = 0.26f)
+        Color.White.copy(alpha = 0.14f)
     }
     val bubbleFill = if (isDark) {
-        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.06f)))
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.05f)))
     } else {
-        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.68f), Color(0xFFF2F5FC).copy(alpha = 0.42f)))
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.42f), Color(0xFFF2F5FC).copy(alpha = 0.20f)))
     }
     val bubbleBorder = if (isDark) {
-        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.05f)))
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.05f)))
     } else {
-        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.90f), Color.White.copy(alpha = 0.25f)))
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.85f), Color.White.copy(alpha = 0.18f)))
     }
     val hazeStyle = CupertinoMaterials.ultraThin()
-    val pillShape = RoundedCornerShape(28.dp)
+    val pillShape = RoundedCornerShape(32.dp)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 36.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(54.dp)
+                .height(64.dp)
                 .shadow(
-                    elevation = 6.dp,
+                    elevation = 4.dp,
                     shape = pillShape,
-                    ambientColor = Color.Black.copy(alpha = 0.04f),
-                    spotColor = Color.Black.copy(alpha = 0.06f),
+                    ambientColor = Color.Black.copy(alpha = 0.03f),
+                    spotColor = Color.Black.copy(alpha = 0.05f),
                 )
                 .clip(pillShape)
                 .hazeEffect(state = hazeState, style = hazeStyle)
                 .background(capsuleFill)
                 .border(0.75.dp, capsuleBorder, pillShape)
-                .padding(horizontal = 5.dp, vertical = 4.dp),
+                .padding(horizontal = 6.dp, vertical = 5.dp),
         ) {
             val count = items.size.coerceAtLeast(1)
             val slotWidth = maxWidth / count
@@ -365,14 +366,14 @@ fun FloatingLiquidGlassDock(
                 animationSpec = spring(dampingRatio = 0.78f, stiffness = 440f),
                 label = "dockBubbleOffset",
             )
-            val bubbleShape = RoundedCornerShape(23.dp)
+            val bubbleShape = RoundedCornerShape(27.dp)
 
             // Physics-gliding Liquid Glass active bubble
             Box(
                 modifier = Modifier
                     .offset(x = indicatorOffset)
                     .width(slotWidth)
-                    .height(46.dp)
+                    .height(54.dp)
                     .clip(bubbleShape)
                     .background(bubbleFill)
                     .border(0.75.dp, bubbleBorder, bubbleShape),
@@ -389,12 +390,12 @@ fun FloatingLiquidGlassDock(
                         targetValue = if (selected) {
                             MaterialTheme.colorScheme.primary
                         } else {
-                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.74f)
                         },
                         label = "glassIconTint",
                     )
                     val iconScale by animateFloatAsState(
-                        targetValue = if (selected) 1.06f else 1f,
+                        targetValue = if (selected) 1.07f else 1f,
                         animationSpec = spring(dampingRatio = 0.68f, stiffness = 480f),
                         label = "dockIconScale",
                     )
@@ -402,7 +403,7 @@ fun FloatingLiquidGlassDock(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(46.dp)
+                            .height(54.dp)
                             .clip(bubbleShape)
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
@@ -420,13 +421,13 @@ fun FloatingLiquidGlassDock(
                                 imageVector = if (selected) item.selectedIcon else item.icon,
                                 contentDescription = item.label,
                                 tint = iconTint,
-                                modifier = Modifier.size(22.dp),
+                                modifier = Modifier.size(24.dp),
                             )
                             if (item.badgeCount > 0) {
                                 Box(
                                     modifier = Modifier
                                         .align(Alignment.TopEnd)
-                                        .size(7.dp)
+                                        .size(8.dp)
                                         .clip(CircleShape)
                                         .background(MaterialTheme.colorScheme.secondary),
                                 )
@@ -436,6 +437,51 @@ fun FloatingLiquidGlassDock(
                 }
             }
         }
+    }
+}
+
+@OptIn(ExperimentalHazeMaterialsApi::class)
+@Composable
+fun FrostedPillToast(
+    message: String,
+    hazeState: HazeState,
+    modifier: Modifier = Modifier,
+) {
+    val isDark = MaterialTheme.colorScheme.background.red < 0.2f
+    val shape = RoundedCornerShape(999.dp)
+    val fill = if (isDark) Color(0xFF1A202E).copy(alpha = 0.84f) else Color.White.copy(alpha = 0.86f)
+    val border = if (isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.07f)
+
+    Row(
+        modifier = modifier
+            .padding(horizontal = 24.dp)
+            .shadow(
+                elevation = 10.dp,
+                shape = shape,
+                ambientColor = Color.Black.copy(alpha = 0.08f),
+                spotColor = Color.Black.copy(alpha = 0.10f),
+            )
+            .clip(shape)
+            .hazeEffect(state = hazeState, style = CupertinoMaterials.thin())
+            .background(fill)
+            .border(0.75.dp, border, shape)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primary),
+        )
+        Text(
+            text = message,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

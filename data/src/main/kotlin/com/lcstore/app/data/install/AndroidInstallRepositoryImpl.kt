@@ -85,8 +85,15 @@ internal class AndroidInstallRepositoryImpl(
                 it.saveToDownloads && it.sourceSavedPackageId == null
             }?.let { packageStore.createPending(it) }
 
+            val actualSizes = request.artifacts.mapIndexed { index, artifact ->
+                staged[index]?.takeIf { it.isFile && it.length() > 0L }?.length()
+                    ?: artifact.size.takeIf { it > 0L }
+                    ?: -1L
+            }
             val params = createSessionParams(
                 request = request,
+                mode = mode,
+                actualSizes = actualSizes,
                 userActionNotRequired = shouldRequestUserActionNotRequired(mode),
                 installerPackageName = access.installerPackageName,
             )
@@ -95,14 +102,12 @@ internal class AndroidInstallRepositoryImpl(
             session = access.packageInstaller.openSession(createdSessionId).also(access::prepare)
 
             // 写入会话 + 保存副本在大包上可达数十秒，不报进度用户会以为卡死
-            val total = request.artifacts.map { it.transferSize }
-                .takeIf { sizes -> sizes.all { it > 0L } }
-                ?.sum()
-                ?: -1L
+            val total = actualSizes.takeIf { sizes -> sizes.all { it > 0L } }?.sum() ?: -1L
             var completed = 0L
             var lastProgressMarker = -1L
             request.artifacts.forEachIndexed { index, artifact ->
-                session.openWrite(artifact.name, 0L, artifact.size.takeIf { it > 0L } ?: -1L).use { sessionOutput ->
+                val writeLength = staged[index]?.takeIf { it.isFile && it.length() > 0L }?.length() ?: -1L
+                session.openWrite(artifact.name, 0L, writeLength).use { sessionOutput ->
                     val savedOutput = pendingPackage?.openOutput(index)
                     savedOutput.use { savedOutput ->
                         val outputs = buildList {
@@ -181,12 +186,16 @@ internal class AndroidInstallRepositoryImpl(
 
     private fun createSessionParams(
         request: InstallRequest,
+        mode: InstallerMode,
+        actualSizes: List<Long>,
         userActionNotRequired: Boolean,
         installerPackageName: String,
     ): PackageInstaller.SessionParams =
         PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
-            setAppPackageName(request.packageName)
-            request.artifacts.map { it.size }
+            if (request.packageName.isNotBlank() && request.packageName.contains('.')) {
+                setAppPackageName(request.packageName)
+            }
+            actualSizes
                 .takeIf { sizes -> sizes.isNotEmpty() && sizes.all { it > 0L } }
                 ?.sum()
                 ?.let(::setSize)
@@ -207,8 +216,8 @@ internal class AndroidInstallRepositoryImpl(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 setPackageSource(PackageInstaller.PACKAGE_SOURCE_STORE)
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                setInstallerPackageName(installerPackageName)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && mode != InstallerMode.STANDARD) {
+                runCatching { setInstallerPackageName(installerPackageName) }
             }
             // MODE_FULL_INSTALL 本身已是替换语义，隐藏字段不可访问时不应连累整次安装
             runCatching { enableReplaceExisting() }

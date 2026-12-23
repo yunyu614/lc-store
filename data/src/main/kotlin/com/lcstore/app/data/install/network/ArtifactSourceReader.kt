@@ -87,8 +87,10 @@ internal class ArtifactSourceReader(
         checksum: String,
         onBytes: suspend (Long) -> Unit,
     ) {
-        if (!source.url.startsWith("https://", ignoreCase = true)) {
-            throw InstallPipelineException(InstallFailureCode.NETWORK, "Only HTTPS package URLs are allowed")
+        if (!source.url.startsWith("https://", ignoreCase = true) &&
+            !source.url.startsWith("http://", ignoreCase = true)
+        ) {
+            throw InstallPipelineException(InstallFailureCode.NETWORK, "不支持的下载地址协议")
         }
         if (!prepareStagingIdentity(target, source.url, source.headers, expectedSize, checksum)) {
             parallelDownload.clear(target)
