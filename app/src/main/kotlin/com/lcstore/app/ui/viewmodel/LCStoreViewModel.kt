@@ -46,10 +46,12 @@ import com.lcstore.app.domain.repository.UpdateHistoryRepository
 import com.lcstore.app.domain.repository.UpdatePreferencesRepository
 import com.lcstore.app.install.InstallerCheckResult
 import com.lcstore.app.install.InstallerPermissionChecker
-import com.lcstore.app.install.SystemInstallerTakeover
 import com.lcstore.app.update.AutoUpdateScheduler
 import com.lcstore.app.ui.model.SourceCatalog
 import com.lcstore.app.ui.theme.ThemeMode
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -169,6 +171,13 @@ data class InstallerAlertState(
     val actionType: String = "none", // "unknown_sources", "shizuku", "none"
 )
 
+@Serializable
+data class ExportedAppEntry(
+    val packageName: String,
+    val appName: String,
+    val versionName: String = "",
+)
+
 data class SettingsUiState(
     val eulaAccepted: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
@@ -176,11 +185,12 @@ data class SettingsUiState(
     val autoTranslateEnabled: Boolean = true,
     val autoUpdateEnabled: Boolean = false,
     val autoUpdateWifiOnly: Boolean = true,
-    val systemTakeoverEnabled: Boolean = false,
+    val confirmInstallerOnInstall: Boolean = true,
     val installerMode: InstallerMode = InstallerMode.STANDARD,
     val thirdPartyInstallerPackage: String = "",
     val thirdPartyInstallerLabel: String = "",
     val saveToDownloads: Boolean = false,
+    val deleteAfterInstall: Boolean = true,
     val deltaUpdateEnabled: Boolean = true,
 )
 
@@ -233,14 +243,15 @@ class LCStoreViewModel(
             autoTranslateEnabled = uiPrefs.getBoolean("auto_translate", true),
             autoUpdateEnabled = uiPrefs.getBoolean("auto_update_enabled", false),
             autoUpdateWifiOnly = uiPrefs.getBoolean("auto_update_wifi_only", true),
-            systemTakeoverEnabled = SystemInstallerTakeover.isSystemTakeoverActive(context),
+            confirmInstallerOnInstall = uiPrefs.getBoolean("confirm_installer_on_install", true),
         ),
     )
     val settings: StateFlow<SettingsUiState> = _settings.asStateFlow()
 
-    private val _showFirstInstallScopePrompt = MutableStateFlow(false)
-    val showFirstInstallScopePrompt: StateFlow<Boolean> = _showFirstInstallScopePrompt.asStateFlow()
-    private var pendingAfterScopeAction: (() -> Unit)? = null
+    private val _showInstallerConfirmDialog = MutableStateFlow(false)
+    val showInstallerConfirmDialog: StateFlow<Boolean> = _showInstallerConfirmDialog.asStateFlow()
+    private var pendingAfterInstallerConfirm: (() -> Unit)? = null
+    private val exportJson = Json { prettyPrint = true; ignoreUnknownKeys = true }
 
     private val _githubLogin = MutableStateFlow(GithubLoginUiState())
     val githubLogin: StateFlow<GithubLoginUiState> = _githubLogin.asStateFlow()
@@ -286,6 +297,19 @@ class LCStoreViewModel(
         refreshGithubQuota()
         refreshSavedPackages()
         loadInstallerCandidates()
+
+        // Keep Download Center saved packages & installed apps in sync in real time
+        viewModelScope.launch {
+            downloads.installedPackages.collect {
+                refreshSavedPackages()
+                loadInstalledApps()
+            }
+        }
+        viewModelScope.launch {
+            downloads.states.collect {
+                refreshSavedPackages()
+            }
+        }
     }
 
     fun refreshSavedPackages() {
@@ -384,47 +408,97 @@ class LCStoreViewModel(
         loadInstalledApps()
     }
 
-    fun chooseInstallerScope(takeoverSystemWithRoot: Boolean) {
-        uiPrefs.edit().putBoolean("installer_scope_chosen", true).apply()
-        _showFirstInstallScopePrompt.value = false
-        val nextAction = pendingAfterScopeAction
-        pendingAfterScopeAction = null
-        if (takeoverSystemWithRoot) {
-            viewModelScope.launch {
-                val res = SystemInstallerTakeover.enableSystemTakeoverWithRoot(context)
-                res.onSuccess { msg ->
-                    _settings.update { it.copy(systemTakeoverEnabled = true) }
-                    showToast(msg)
-                }.onFailure { err ->
-                    showToast(err.message ?: "未获取到 Root 权限，已保持仅 LC Store 内部使用")
-                }
-                nextAction?.invoke()
-            }
-        } else {
-            showToast("已设置为仅 LC Store 内部安装（可随时在「我的」中开启系统接管）")
-            nextAction?.invoke()
-        }
+    fun setConfirmInstallerOnInstall(enabled: Boolean) {
+        uiPrefs.edit().putBoolean("confirm_installer_on_install", enabled).apply()
+        _settings.update { it.copy(confirmInstallerOnInstall = enabled) }
     }
 
-    fun dismissFirstInstallScopePrompt() {
-        _showFirstInstallScopePrompt.value = false
-        pendingAfterScopeAction = null
-    }
-
-    fun toggleSystemInstallerTakeover(enable: Boolean) {
+    fun confirmInstallerAndProceed(mode: InstallerMode, rememberChoice: Boolean) {
+        _showInstallerConfirmDialog.value = false
+        val action = pendingAfterInstallerConfirm
+        pendingAfterInstallerConfirm = null
         viewModelScope.launch {
-            val res = if (enable) {
-                SystemInstallerTakeover.enableSystemTakeoverWithRoot(context)
-            } else {
-                SystemInstallerTakeover.restoreSystemInstaller(context)
+            if (rememberChoice) {
+                setConfirmInstallerOnInstall(false)
             }
-            res.onSuccess { msg ->
-                _settings.update { it.copy(systemTakeoverEnabled = enable) }
-                showToast(msg)
-            }.onFailure { err ->
-                showToast(err.message ?: "操作失败")
+            when (val check = InstallerPermissionChecker.check(context, mode)) {
+                InstallerCheckResult.Ready -> {
+                    runCatching { installerPrefs.setMode(mode) }
+                    _settings.update { it.copy(installerMode = mode) }
+                    action?.invoke()
+                }
+                InstallerCheckResult.NeedsUnknownSources -> {
+                    _installerAlert.value = InstallerAlertState(
+                        title = "请先授予「安装未知应用」权限",
+                        message = "系统标准安装需要允许 LC Store 安装未知应用，授权后即可继续。",
+                        actionType = "unknown_sources",
+                    )
+                }
+                InstallerCheckResult.NeedsShizukuGrant -> {
+                    InstallerPermissionChecker.requestShizukuPermission()
+                    _installerAlert.value = InstallerAlertState(
+                        title = "等待 Shizuku 授权",
+                        message = "请在弹出的 Shizuku 窗口中点击「始终允许」后重试。",
+                        actionType = "shizuku",
+                    )
+                }
+                is InstallerCheckResult.Unavailable -> {
+                    _installerAlert.value = InstallerAlertState(check.title, check.reason, "none")
+                }
             }
         }
+    }
+
+    fun dismissInstallerConfirmDialog() {
+        _showInstallerConfirmDialog.value = false
+        pendingAfterInstallerConfirm = null
+    }
+
+    fun exportAppsToJson(items: List<InstalledAppUiItem>): String {
+        val entries = items.map { ExportedAppEntry(it.packageName, it.appName, it.versionName) }
+        return exportJson.encodeToString(entries)
+    }
+
+    fun parseImportedAppsJson(raw: String): List<ExportedAppEntry> =
+        runCatching { exportJson.decodeFromString<List<ExportedAppEntry>>(raw) }
+            .getOrDefault(emptyList())
+
+    fun batchDownloadImportedApps(entries: List<ExportedAppEntry>) {
+        if (entries.isEmpty()) return
+        showToast("正在为 ${entries.size} 款导入应用解析下载源…")
+        viewModelScope.launch {
+            if (!verifyCurrentInstallerReady()) return@launch
+            var queued = 0
+            for (entry in entries) {
+                val resolved = resolveAppForMigration(entry)
+                if (resolved != null) {
+                    runCatching {
+                        val meta = marketSource.downloadMeta(resolved.source, resolved)
+                        downloads.start(meta, installAfterDownload = true)
+                        queued++
+                    }
+                }
+            }
+            showToast("已将 $queued / ${entries.size} 款应用加入下载管理中心")
+        }
+    }
+
+    private suspend fun resolveAppForMigration(entry: ExportedAppEntry): MarketAppInfo? {
+        val sources = listOf(AppSource.XIAOMI, AppSource.WANDOUJIA, AppSource.COOLAPK, AppSource.FDROID)
+        for (src in sources) {
+            val detail = runCatching { marketSource.appDetail(src, 0L, entry.packageName, null) }.getOrNull()
+            if (detail != null && detail.app.packageName.equals(entry.packageName, ignoreCase = true)) {
+                return detail.app
+            }
+        }
+        for (src in listOf(AppSource.XIAOMI, AppSource.WANDOUJIA)) {
+            val hit = runCatching {
+                marketSource.search(src, entry.appName.ifBlank { entry.packageName }, 0).items
+                    .firstOrNull { it.packageName.equals(entry.packageName, ignoreCase = true) }
+            }.getOrNull()
+            if (hit != null) return hit
+        }
+        return null
     }
 
     fun setAutoUpdateEnabled(enabled: Boolean) {
@@ -1355,9 +1429,9 @@ class LCStoreViewModel(
     }
 
     fun startDownload(app: MarketAppInfo, isUpdate: Boolean = false) {
-        if (!uiPrefs.getBoolean("installer_scope_chosen", false)) {
-            pendingAfterScopeAction = { startDownloadInternal(app, isUpdate) }
-            _showFirstInstallScopePrompt.value = true
+        if (_settings.value.confirmInstallerOnInstall) {
+            pendingAfterInstallerConfirm = { startDownloadInternal(app, isUpdate) }
+            _showInstallerConfirmDialog.value = true
             return
         }
         startDownloadInternal(app, isUpdate)
@@ -1421,15 +1495,24 @@ class LCStoreViewModel(
             val mode = runCatching { installerPrefs.mode() }.getOrDefault(InstallerMode.STANDARD)
             val thirdPkg = runCatching { installerPrefs.thirdPartyInstallerPackage() }.getOrDefault("")
             val save = runCatching { installerPrefs.saveToDownloads() }.getOrDefault(false)
+            val deleteAfter = runCatching { installerPrefs.deleteAfterUpdate() }.getOrDefault(true)
             val delta = runCatching { installerPrefs.deltaUpdateEnabled() }.getOrDefault(true)
             _settings.update {
                 it.copy(
                     installerMode = mode,
                     thirdPartyInstallerPackage = thirdPkg,
                     saveToDownloads = save,
+                    deleteAfterInstall = deleteAfter,
                     deltaUpdateEnabled = delta,
                 )
             }
+        }
+    }
+
+    fun setDeleteAfterInstall(enabled: Boolean) {
+        viewModelScope.launch {
+            runCatching { installerPrefs.setDeleteAfterUpdate(enabled) }
+            _settings.update { it.copy(deleteAfterInstall = enabled) }
         }
     }
 

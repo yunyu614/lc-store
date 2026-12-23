@@ -7,8 +7,11 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +37,8 @@ import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.InstallMobile
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Refresh
@@ -41,6 +46,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -86,6 +92,8 @@ import com.lcstore.app.ui.components.BentoCard
 import com.lcstore.app.ui.components.FormatUtils
 import com.lcstore.app.ui.components.SourcePill
 import com.lcstore.app.ui.model.SourceCatalog
+import com.lcstore.app.ui.viewmodel.ExportedAppEntry
+import com.lcstore.app.ui.viewmodel.InstalledAppUiItem
 import com.lcstore.app.ui.viewmodel.MineUiState
 
 @Composable
@@ -426,6 +434,7 @@ fun DownloadsSubScreen(
     onClearDownload: (String) -> Unit,
     onInstallSaved: (String) -> Unit,
     onDeleteSaved: (String) -> Unit,
+    onOpenHistoryEntry: (UpdateHistoryEntry) -> Unit,
     onClearHistory: () -> Unit,
 ) {
     LaunchedEffect(Unit) { onRefreshSaved() }
@@ -582,7 +591,11 @@ fun DownloadsSubScreen(
                 }
             }
             items(downloadHistory.take(30), key = { "${it.packageName}:${it.versionCode}:${it.installedAt}" }) { entry ->
-                BentoCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 18.dp) {
+                BentoCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    cornerRadius = 18.dp,
+                    onClick = { onOpenHistoryEntry(entry) },
+                ) {
                     Row(
                         modifier = Modifier.padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -692,17 +705,66 @@ fun FavoritesSubScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun InstalledAppsSubScreen(
     state: MineUiState,
     onBack: () -> Unit,
     onOpenAppDetail: (MarketAppInfo) -> Unit,
+    onExportJson: (List<InstalledAppUiItem>) -> String,
+    onParseImportJson: (String) -> List<ExportedAppEntry>,
+    onBatchDownloadImported: (List<ExportedAppEntry>) -> Unit,
+    onShowMessage: (String) -> Unit,
 ) {
+    val context = LocalContext.current
     var query by remember { mutableStateOf("") }
+    var selectionMode by remember { mutableStateOf(false) }
+    var selectedPackages by remember { mutableStateOf(setOf<String>()) }
+    var importedList by remember { mutableStateOf<List<ExportedAppEntry>?>(null) }
+    var importSelectedPackages by remember { mutableStateOf(setOf<String>()) }
+
+    val installedPkgSet = remember(state.installedApps) { state.installedApps.mapTo(hashSetOf()) { it.packageName } }
+
     val filtered = remember(state.installedApps, query) {
         val q = query.trim().lowercase()
         if (q.isEmpty()) state.installedApps else state.installedApps.filter {
             it.appName.lowercase().contains(q) || it.packageName.lowercase().contains(q)
+        }
+    }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val chosen = state.installedApps.filter { it.packageName in selectedPackages }
+        val jsonText = onExportJson(chosen)
+        runCatching {
+            context.contentResolver.openOutputStream(uri)?.use { it.write(jsonText.toByteArray(Charsets.UTF_8)) }
+            onShowMessage("已导出 ${chosen.size} 款应用清单")
+            selectionMode = false
+            selectedPackages = emptySet()
+        }.onFailure {
+            onShowMessage("导出失败：${it.message ?: "无法写入文件"}")
+        }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        runCatching {
+            val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+            val parsed = onParseImportJson(raw)
+            if (parsed.isEmpty()) {
+                onShowMessage("导入文件中未解析到有效应用名单")
+            } else {
+                importedList = parsed
+                // Pre-check apps not yet installed on this phone
+                importSelectedPackages = parsed.filterNot { it.packageName in installedPkgSet }
+                    .mapTo(linkedSetOf()) { it.packageName }
+            }
+        }.onFailure {
+            onShowMessage("读取文件失败：${it.message ?: "格式不支持"}")
         }
     }
 
@@ -715,7 +777,130 @@ fun InstalledAppsSubScreen(
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 36.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item { SubPageHeader("已安装应用", "INSTALLED · ${state.installedApps.size}", onBack) }
+        item {
+            SubPageHeader(
+                title = "已安装应用",
+                subtitle = "INSTALLED · ${state.installedApps.size}",
+                onBack = {
+                    if (selectionMode) {
+                        selectionMode = false
+                        selectedPackages = emptySet()
+                    } else {
+                        onBack()
+                    }
+                },
+                trailing = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Surface(
+                            onClick = { importLauncher.launch(arrayOf("application/json", "*/*")) },
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(Icons.Rounded.FileDownload, null, modifier = Modifier.size(15.dp), tint = MaterialTheme.colorScheme.primary)
+                                Text("导入", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                            }
+                        }
+                        Surface(
+                            onClick = {
+                                if (!selectionMode) {
+                                    selectionMode = true
+                                    selectedPackages = state.installedApps.mapTo(linkedSetOf()) { it.packageName }
+                                } else {
+                                    selectionMode = false
+                                    selectedPackages = emptySet()
+                                }
+                            },
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (selectionMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer,
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    Icons.Rounded.FileUpload,
+                                    null,
+                                    modifier = Modifier.size(15.dp),
+                                    tint = if (selectionMode) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+                                )
+                                Text(
+                                    text = if (selectionMode) "取消选择" else "导出",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (selectionMode) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                },
+            )
+        }
+
+        if (selectionMode) {
+            item {
+                BentoCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    cornerRadius = 18.dp,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "已勾选 ${selectedPackages.size} / ${state.installedApps.size} 款",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Surface(
+                                onClick = {
+                                    selectedPackages = if (selectedPackages.size == state.installedApps.size) {
+                                        emptySet()
+                                    } else {
+                                        state.installedApps.mapTo(linkedSetOf()) { it.packageName }
+                                    }
+                                },
+                                shape = RoundedCornerShape(999.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                            ) {
+                                Text(
+                                    text = if (selectedPackages.size == state.installedApps.size) "全不选" else "全选",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                )
+                            }
+                            Surface(
+                                onClick = {
+                                    if (selectedPackages.isEmpty()) {
+                                        onShowMessage("请先勾选至少一款应用")
+                                    } else {
+                                        exportLauncher.launch("lcstore-app-list.json")
+                                    }
+                                },
+                                shape = RoundedCornerShape(999.dp),
+                                color = MaterialTheme.colorScheme.primary,
+                            ) {
+                                Text(
+                                    text = "导出清单",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
         item {
             OutlinedTextField(
@@ -768,24 +953,29 @@ fun InstalledAppsSubScreen(
             }
         } else {
             items(filtered, key = { it.packageName }) { item ->
+                val isSelected = item.packageName in selectedPackages
                 BentoCard(
                     modifier = Modifier.fillMaxWidth(),
                     cornerRadius = 20.dp,
                     onClick = {
-                        onOpenAppDetail(
-                            MarketAppInfo(
-                                appId = 0L,
-                                packageName = item.packageName,
-                                displayName = item.appName,
-                                publisherName = "",
-                                versionName = item.versionName,
-                                versionCode = item.versionCode,
-                                icon = "",
-                                apkSize = 0L,
-                                ratingScore = 0.0,
-                                source = AppSource.WANDOUJIA,
-                            ),
-                        )
+                        if (selectionMode) {
+                            selectedPackages = if (isSelected) selectedPackages - item.packageName else selectedPackages + item.packageName
+                        } else {
+                            onOpenAppDetail(
+                                MarketAppInfo(
+                                    appId = 0L,
+                                    packageName = item.packageName,
+                                    displayName = item.appName,
+                                    publisherName = "",
+                                    versionName = item.versionName,
+                                    versionCode = item.versionCode,
+                                    icon = "",
+                                    apkSize = 0L,
+                                    ratingScore = 0.0,
+                                    source = AppSource.WANDOUJIA,
+                                ),
+                            )
+                        }
                     },
                 ) {
                     Row(
@@ -793,14 +983,17 @@ fun InstalledAppsSubScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        if (selectionMode) {
+                            Checkbox(
+                                checked = isSelected,
+                                onCheckedChange = { checked ->
+                                    selectedPackages = if (checked) selectedPackages + item.packageName else selectedPackages - item.packageName
+                                },
+                            )
+                        }
                         LocalInstalledAppIcon(packageName = item.packageName, appName = item.appName)
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = item.appName,
-                                style = MaterialTheme.typography.titleMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            Text(item.appName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
                                 text = "v${item.versionName} · ${item.packageName}",
                                 style = MaterialTheme.typography.bodySmall,
@@ -809,8 +1002,106 @@ fun InstalledAppsSubScreen(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        Text("详情 →", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        if (!selectionMode) {
+                            Text("详情 →", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        }
                     }
+                }
+            }
+        }
+    }
+
+    // Imported App List Selection BottomSheet (choose which apps to download!)
+    importedList?.let { entries ->
+        ModalBottomSheet(
+            onDismissRequest = { importedList = null },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column {
+                        Text("导入应用清单 (${entries.size})", style = MaterialTheme.typography.titleLarge)
+                        Text("勾选需要下载的应用，已安装项默认不勾选", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Surface(
+                        onClick = {
+                            importSelectedPackages = if (importSelectedPackages.size == entries.size) {
+                                emptySet()
+                            } else {
+                                entries.mapTo(linkedSetOf()) { it.packageName }
+                            }
+                        },
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                    ) {
+                        Text(
+                            text = if (importSelectedPackages.size == entries.size) "全不选" else "全选",
+                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().height(320.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    items(entries, key = { it.packageName }) { entry ->
+                        val checked = entry.packageName in importSelectedPackages
+                        val alreadyInstalled = entry.packageName in installedPkgSet
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable {
+                                    importSelectedPackages = if (checked) importSelectedPackages - entry.packageName else importSelectedPackages + entry.packageName
+                                }
+                                .padding(vertical = 6.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Checkbox(
+                                checked = checked,
+                                onCheckedChange = { c ->
+                                    importSelectedPackages = if (c) importSelectedPackages + entry.packageName else importSelectedPackages - entry.packageName
+                                },
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(entry.appName.ifBlank { entry.packageName }, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(entry.packageName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            if (alreadyInstalled) {
+                                Surface(shape = RoundedCornerShape(999.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                                    Text("已安装", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Button(
+                    onClick = {
+                        val toDownload = entries.filter { it.packageName in importSelectedPackages }
+                        importedList = null
+                        if (toDownload.isNotEmpty()) {
+                            onBatchDownloadImported(toDownload)
+                        }
+                    },
+                    enabled = importSelectedPackages.isNotEmpty(),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("批量下载所选 (${importSelectedPackages.size} 款)")
                 }
             }
         }

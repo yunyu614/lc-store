@@ -311,74 +311,68 @@ fun FloatingLiquidGlassDock(
     val isDark = MaterialTheme.colorScheme.background.red < 0.2f
     val capsuleBorder = Brush.verticalGradient(
         colors = if (isDark) {
-            listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.05f))
+            listOf(Color.White.copy(alpha = 0.18f), Color.White.copy(alpha = 0.04f))
         } else {
-            listOf(Color.White.copy(alpha = 0.90f), Color.White.copy(alpha = 0.35f))
+            listOf(Color.White.copy(alpha = 0.85f), Color.Black.copy(alpha = 0.05f))
         },
     )
     val capsuleFill = if (isDark) {
-        Color(0xFF141822).copy(alpha = 0.44f)
+        Color(0xFF141822).copy(alpha = 0.30f)
     } else {
-        Color.White.copy(alpha = 0.38f)
+        Color.White.copy(alpha = 0.26f)
     }
     val bubbleFill = if (isDark) {
-        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.18f), Color.White.copy(alpha = 0.08f)))
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.06f)))
     } else {
-        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.78f), Color(0xFFF0F4FC).copy(alpha = 0.52f)))
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.68f), Color(0xFFF2F5FC).copy(alpha = 0.42f)))
     }
     val bubbleBorder = if (isDark) {
-        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.06f)))
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.05f)))
     } else {
-        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.95f), Color.White.copy(alpha = 0.35f)))
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.90f), Color.White.copy(alpha = 0.25f)))
     }
     val hazeStyle = CupertinoMaterials.ultraThin()
-    val pillShape = RoundedCornerShape(32.dp)
+    val pillShape = RoundedCornerShape(28.dp)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 22.dp, vertical = 12.dp),
+            .padding(horizontal = 36.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(60.dp)
+                .height(54.dp)
                 .shadow(
-                    elevation = 10.dp,
+                    elevation = 6.dp,
                     shape = pillShape,
-                    ambientColor = Color.Black.copy(alpha = 0.05f),
-                    spotColor = Color.Black.copy(alpha = 0.07f),
+                    ambientColor = Color.Black.copy(alpha = 0.04f),
+                    spotColor = Color.Black.copy(alpha = 0.06f),
                 )
                 .clip(pillShape)
                 .hazeEffect(state = hazeState, style = hazeStyle)
                 .background(capsuleFill)
                 .border(0.75.dp, capsuleBorder, pillShape)
-                .padding(horizontal = 6.dp, vertical = 5.dp),
+                .padding(horizontal = 5.dp, vertical = 4.dp),
         ) {
             val count = items.size.coerceAtLeast(1)
             val slotWidth = maxWidth / count
             val selectedIndex = items.indexOfFirst { it.route == selectedRoute }.coerceAtLeast(0)
             val indicatorOffset by animateDpAsState(
                 targetValue = slotWidth * selectedIndex,
-                animationSpec = spring(dampingRatio = 0.76f, stiffness = 420f),
+                animationSpec = spring(dampingRatio = 0.78f, stiffness = 440f),
                 label = "dockBubbleOffset",
             )
-            val bubbleShape = RoundedCornerShape(25.dp)
+            val bubbleShape = RoundedCornerShape(23.dp)
 
             // Physics-gliding Liquid Glass active bubble
             Box(
                 modifier = Modifier
                     .offset(x = indicatorOffset)
                     .width(slotWidth)
-                    .height(50.dp)
-                    .shadow(
-                        elevation = 6.dp,
-                        shape = bubbleShape,
-                        ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                        spotColor = Color.Black.copy(alpha = 0.08f),
-                    )
+                    .height(46.dp)
                     .clip(bubbleShape)
                     .background(bubbleFill)
                     .border(0.75.dp, bubbleBorder, bubbleShape),
@@ -395,20 +389,20 @@ fun FloatingLiquidGlassDock(
                         targetValue = if (selected) {
                             MaterialTheme.colorScheme.primary
                         } else {
-                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.76f)
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
                         },
                         label = "glassIconTint",
                     )
                     val iconScale by animateFloatAsState(
-                        targetValue = if (selected) 1.08f else 1f,
-                        animationSpec = spring(dampingRatio = 0.65f, stiffness = 480f),
+                        targetValue = if (selected) 1.06f else 1f,
+                        animationSpec = spring(dampingRatio = 0.68f, stiffness = 480f),
                         label = "dockIconScale",
                     )
 
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(50.dp)
+                            .height(46.dp)
                             .clip(bubbleShape)
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
@@ -426,7 +420,7 @@ fun FloatingLiquidGlassDock(
                                 imageVector = if (selected) item.selectedIcon else item.icon,
                                 contentDescription = item.label,
                                 tint = iconTint,
-                                modifier = Modifier.size(24.dp),
+                                modifier = Modifier.size(22.dp),
                             )
                             if (item.badgeCount > 0) {
                                 Box(

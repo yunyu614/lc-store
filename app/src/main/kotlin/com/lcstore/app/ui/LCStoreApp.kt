@@ -13,9 +13,15 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Category
@@ -27,18 +33,25 @@ import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.draw.clip
+import com.lcstore.app.domain.model.installer.InstallerMode
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -99,7 +112,7 @@ fun LCStoreApp(
     val githubLogin by viewModel.githubLogin.collectAsStateWithLifecycle()
     val downloadStates by viewModel.downloadStates.collectAsStateWithLifecycle()
     val pendingMeteredDownloads by viewModel.pendingMeteredDownloads.collectAsStateWithLifecycle()
-    val showFirstInstallScopePrompt by viewModel.showFirstInstallScopePrompt.collectAsStateWithLifecycle()
+    val showInstallerConfirmDialog by viewModel.showInstallerConfirmDialog.collectAsStateWithLifecycle()
     val savedPackages by viewModel.savedPackages.collectAsStateWithLifecycle()
     val downloadHistory by viewModel.downloadHistory.collectAsStateWithLifecycle()
     val onceIgnores by viewModel.onceIgnores.collectAsStateWithLifecycle()
@@ -113,6 +126,7 @@ fun LCStoreApp(
     var selectedTab by rememberSaveable { mutableStateOf(Routes.DISCOVER) }
     val overlayStack = remember { mutableStateListOf<OverlayPage>() }
     val snackbarHostState = remember { SnackbarHostState() }
+    val uiScope = rememberCoroutineScope()
     val hazeState = rememberHazeState()
 
     LaunchedEffect(toastMessage) {
@@ -261,6 +275,22 @@ fun LCStoreApp(
                             onClearDownload = viewModel::clearDownload,
                             onInstallSaved = viewModel::installSavedPackage,
                             onDeleteSaved = viewModel::deleteSavedPackage,
+                            onOpenHistoryEntry = { entry ->
+                                openDetail(
+                                    MarketAppInfo(
+                                        appId = entry.appId,
+                                        packageName = entry.packageName,
+                                        displayName = entry.displayName,
+                                        publisherName = "",
+                                        versionName = entry.versionName,
+                                        versionCode = entry.versionCode,
+                                        icon = entry.icon,
+                                        apkSize = 0L,
+                                        ratingScore = 0.0,
+                                        source = entry.source ?: com.lcstore.app.domain.model.market.AppSource.WANDOUJIA,
+                                    ),
+                                )
+                            },
                             onClearHistory = viewModel::clearDownloadHistory,
                         )
 
@@ -291,6 +321,12 @@ fun LCStoreApp(
                             state = mineState,
                             onBack = ::popOverlay,
                             onOpenAppDetail = ::openDetail,
+                            onExportJson = viewModel::exportAppsToJson,
+                            onParseImportJson = viewModel::parseImportedAppsJson,
+                            onBatchDownloadImported = viewModel::batchDownloadImportedApps,
+                            onShowMessage = { msg ->
+                                uiScope.launch { snackbarHostState.showSnackbar(msg) }
+                            },
                         )
 
                         OverlayPage.ABOUT -> AboutScreen(onBack = ::popOverlay)
@@ -385,9 +421,10 @@ fun LCStoreApp(
                                         onSetInstallerMode = viewModel::setInstallerMode,
                                         onLoadInstallerCandidates = viewModel::loadInstallerCandidates,
                                         onSelectThirdPartyInstaller = viewModel::selectThirdPartyInstaller,
-                                        onToggleSystemTakeover = viewModel::toggleSystemInstallerTakeover,
+                                        onSetConfirmInstallerOnInstall = viewModel::setConfirmInstallerOnInstall,
                                         onSetAutoUpdateEnabled = viewModel::setAutoUpdateEnabled,
                                         onSetAutoUpdateWifiOnly = viewModel::setAutoUpdateWifiOnly,
+                                        onSetDeleteAfterInstall = viewModel::setDeleteAfterInstall,
                                         onSetSaveToDownloads = viewModel::setSaveToDownloads,
                                         onSetDeltaUpdate = viewModel::setDeltaUpdateEnabled,
                                     )
@@ -416,22 +453,56 @@ fun LCStoreApp(
             )
         }
 
-        // First-Install Scope Confirmation Dialog (LC Store-only vs Root System Installer Takeover)
-        if (showFirstInstallScopePrompt) {
+        // Per-Install Installer Confirmation Dialog (scoped strictly to LC Store!)
+        if (showInstallerConfirmDialog) {
+            var chosenMode by remember(settingsState.installerMode) { mutableStateOf(settingsState.installerMode) }
+            var rememberChoice by remember { mutableStateOf(false) }
+            val modes = listOf(
+                InstallerMode.STANDARD to "系统标准安装",
+                InstallerMode.SHIZUKU to "Shizuku 免 Root 静默安装",
+                InstallerMode.DHIZUKU to "Dhizuku 静默安装",
+                InstallerMode.ROOT to "Root 静默安装",
+                InstallerMode.THIRD_PARTY to "第三方安装器${settingsState.thirdPartyInstallerLabel.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()}",
+            )
             AlertDialog(
-                onDismissRequest = { viewModel.dismissFirstInstallScopePrompt() },
-                title = { Text("选择 LC Store 增强安装器作用范围") },
+                onDismissRequest = { viewModel.dismissInstallerConfirmDialog() },
+                title = { Text("确认本次安装方式") },
                 text = {
-                    Text("LC Store 内置了类 InstallerX 增强安装器（支持降级、绕过低 SDK 限制、自动授权）。请选择首次使用方式（可随时在「我的 → 安装器引擎」更改或恢复）：")
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        modes.forEach { (mode, label) ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { chosenMode = mode }
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(selected = chosenMode == mode, onClick = { chosenMode = mode })
+                                Text(label, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { rememberChoice = !rememberChoice }
+                                .padding(top = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(checked = rememberChoice, onCheckedChange = { rememberChoice = it })
+                            Text("记住选择，下次直接下载安装", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                 },
                 confirmButton = {
-                    Button(onClick = { viewModel.chooseInstallerScope(takeoverSystemWithRoot = true) }) {
-                        Text("Root 接管系统安装器")
+                    Button(onClick = { viewModel.confirmInstallerAndProceed(chosenMode, rememberChoice) }) {
+                        Text("确认并下载")
                     }
                 },
                 dismissButton = {
-                    TextButton(onClick = { viewModel.chooseInstallerScope(takeoverSystemWithRoot = false) }) {
-                        Text("仅针对本应用")
+                    TextButton(onClick = { viewModel.dismissInstallerConfirmDialog() }) {
+                        Text("取消")
                     }
                 },
             )

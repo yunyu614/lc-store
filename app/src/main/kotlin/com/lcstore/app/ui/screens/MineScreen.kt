@@ -119,9 +119,10 @@ fun MineScreen(
     onSetInstallerMode: (InstallerMode) -> Unit,
     onLoadInstallerCandidates: () -> Unit,
     onSelectThirdPartyInstaller: (InstallerCandidate) -> Unit,
-    onToggleSystemTakeover: (Boolean) -> Unit,
+    onSetConfirmInstallerOnInstall: (Boolean) -> Unit,
     onSetAutoUpdateEnabled: (Boolean) -> Unit,
     onSetAutoUpdateWifiOnly: (Boolean) -> Unit,
+    onSetDeleteAfterInstall: (Boolean) -> Unit,
     onSetSaveToDownloads: (Boolean) -> Unit,
     onSetDeltaUpdate: (Boolean) -> Unit,
 ) {
@@ -441,16 +442,16 @@ fun MineScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Root 接管系统安装器 (InstallerX 模式)", style = MaterialTheme.typography.bodyLarge)
+                                Text("每次安装前弹窗确认安装器", style = MaterialTheme.typography.bodyLarge)
                                 Text(
-                                    text = "开启后外部 APK 将由 LC Store 增强安装器接管（支持降级/绕过低 SDK/自动授权），关闭即可一键恢复系统原版",
+                                    text = "开启后点击下载安装时可临时选择安装方式（仅作用于本应用）",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                             Switch(
-                                checked = settingsState.systemTakeoverEnabled,
-                                onCheckedChange = onToggleSystemTakeover,
+                                checked = settingsState.confirmInstallerOnInstall,
+                                onCheckedChange = onSetConfirmInstallerOnInstall,
                             )
                         }
                     }
@@ -652,6 +653,17 @@ fun MineScreen(
                                 Text("可用时仅下载补丁包并在本机合成完整 APK", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Switch(checked = settingsState.deltaUpdateEnabled, onCheckedChange = onSetDeltaUpdate)
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("安装完成后自动删除安装包", style = MaterialTheme.typography.bodyLarge)
+                                Text("安装成功后自动清理本地 APK 缓存以节省手机存储空间", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Switch(checked = settingsState.deleteAfterInstall, onCheckedChange = onSetDeleteAfterInstall)
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),

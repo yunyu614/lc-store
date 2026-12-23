@@ -81,21 +81,6 @@
             android:multiprocess="false"
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
-        <activity
-            android:name=".install.ExternalApkInstallActivity"
-            android:enabled="false"
-            android:exported="true"
-            android:theme="@style/Theme.LCStore">
-            <intent-filter android:priority="999">
-                <action android:name="android.intent.action.VIEW" />
-                <action android:name="android.intent.action.INSTALL_PACKAGE" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:scheme="content" />
-                <data android:scheme="file" />
-                <data android:mimeType="application/vnd.android.package-archive" />
-            </intent-filter>
-        </activity>
-
         <service
             android:name=".install.InstallForegroundService"
             android:exported="false"
