@@ -212,7 +212,8 @@ internal class ParallelArtifactDownload(private val http: HttpClient) {
             header(HttpHeaders.AcceptEncoding, "identity")
             header(HttpHeaders.Range, "bytes=0-0")
         }) { response ->
-            if (response.request.url.protocol != URLProtocol.HTTPS || response.status != HttpStatusCode.PartialContent ||
+            if ((response.request.url.protocol != URLProtocol.HTTPS && response.request.url.protocol != URLProtocol.HTTP) ||
+                response.status != HttpStatusCode.PartialContent ||
                 response.headers[HttpHeaders.ContentEncoding]?.let { !it.equals("identity", ignoreCase = true) } == true) return@getPackage null
             val match = RANGE.matchEntire(response.headers[HttpHeaders.ContentRange].orEmpty()) ?: return@getPackage null
             if (match.groupValues[1] != "0" || match.groupValues[2] != "0") return@getPackage null
@@ -231,7 +232,8 @@ internal class ParallelArtifactDownload(private val http: HttpClient) {
             header(HttpHeaders.IfRange, etag)
         }) { response ->
             // 强 ETag 只在同一资源范围内有效，重定向到另一资源时不能据此拼接分片。
-            if (response.request.url.protocol != URLProtocol.HTTPS || packageResourceIdentity(url, response.request.url.toString()) != probe.resolvedUrl ||
+            if ((response.request.url.protocol != URLProtocol.HTTPS && response.request.url.protocol != URLProtocol.HTTP) ||
+                packageResourceIdentity(url, response.request.url.toString()) != probe.resolvedUrl ||
                 response.status != HttpStatusCode.PartialContent ||
                 response.headers[HttpHeaders.ContentEncoding]?.let { !it.equals("identity", ignoreCase = true) } == true) throw RangeUnsupported()
             val match = RANGE.matchEntire(response.headers[HttpHeaders.ContentRange].orEmpty()) ?: throw RangeUnsupported()

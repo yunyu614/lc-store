@@ -8,6 +8,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.URLProtocol
 import io.ktor.utils.io.readAvailable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import java.io.File
 import java.io.FileOutputStream
@@ -55,68 +56,108 @@ internal class SingleArtifactDownload(private val http: HttpClient) {
         var offset = target.takeIf { it.isFile }?.length() ?: 0L
         var saved = load(target)?.takeIf { requestIdentity.isNotEmpty() && it.requestIdentity == requestIdentity }
         // 已满暂存文件仍需重新获取，避免仅凭大小认定远端内容未变。
-        if (offset > 0 && (saved == null || (expectedSize > 0 && offset >= expectedSize))) {
+        if (offset > 0 && (expectedSize > 0 && offset >= expectedSize)) {
             clear(target)
             if (!target.delete()) throw IOException("Cannot discard stale artifact")
             offset = 0
             saved = null
             onBytes(0)
         }
-        val resume = saved
-        if (offset > 0) onBytes(offset)
-        return http.getPackage(url, {
-            headers.forEach { (name, value) ->
-                if (listOf(HttpHeaders.Host, HttpHeaders.ContentLength, HttpHeaders.Range, HttpHeaders.IfRange, HttpHeaders.AcceptEncoding)
-                        .none { name.equals(it, ignoreCase = true) }) header(name, value)
-            }
-            header(HttpHeaders.AcceptEncoding, "identity")
-            if (offset > 0) {
-                header(HttpHeaders.Range, "bytes=$offset-")
-                header(HttpHeaders.IfRange, requireNotNull(resume).etag)
-            }
-        }) { response ->
-            if (response.request.url.protocol != URLProtocol.HTTPS) throw IOException("Package redirect left HTTPS")
-            val encoding = response.headers[HttpHeaders.ContentEncoding]
-            if (encoding != null && !encoding.equals("identity", true)) throw StaleSingleArtifact()
-            val resolvedUrl = packageResourceIdentity(url, response.request.url.toString())
-            val responseTag = response.headers[HttpHeaders.ETag]
-            val total: Long?
-            if (offset > 0) {
-                if (response.status != HttpStatusCode.PartialContent || responseTag != resume?.etag || urlHash(resolvedUrl) != resume?.urlHash) throw StaleSingleArtifact()
-                val match = response.headers[HttpHeaders.ContentRange]?.let {
-                    Regex("bytes (\\d+)-(\\d+)/(\\d+)", RegexOption.IGNORE_CASE).matchEntire(it.trim())
-                } ?: throw StaleSingleArtifact()
-                val start = match.groupValues[1].toLongOrNull() ?: throw StaleSingleArtifact()
-                val end = match.groupValues[2].toLongOrNull() ?: throw StaleSingleArtifact()
-                total = match.groupValues[3].toLongOrNull() ?: throw StaleSingleArtifact()
-                if (start != offset || total <= start || end != total - 1 || (expectedSize > 0 && total != expectedSize)) throw StaleSingleArtifact()
-            } else {
-                if (response.status != HttpStatusCode.OK) throw IOException("Package download failed: HTTP ${response.status.value}")
-                total = response.headers[HttpHeaders.ContentLength]?.toLongOrNull()
-                if (total != null && (total < 0 || (expectedSize > 0 && total != expectedSize))) throw StaleSingleArtifact()
-                target.parentFile?.mkdirs()
+        var lastError: Throwable? = null
+        val maxAttempts = 4
+        for (attempt in 1..maxAttempts) {
+            coroutineContext.ensureActive()
+            offset = target.takeIf { it.isFile }?.length() ?: 0L
+            if (expectedSize > 0 && offset > expectedSize) {
                 clear(target)
-                // 先截断旧数据，再记录新身份，避免中途退出后将旧字节关联到新 ETag。
-                FileOutputStream(target, false).close()
-                if (strong(responseTag) && requestIdentity.isNotEmpty()) save(target, Identity(responseTag!!, urlHash(resolvedUrl), requestIdentity))
+                target.delete()
+                offset = 0L
+                saved = null
             }
-            var transferred = offset
-            FileOutputStream(target, offset > 0).buffered(128 * 1024).use { output ->
-                val channel = response.bodyAsChannel()
-                val buffer = ByteArray(128 * 1024)
-                while (true) {
-                    coroutineContext.ensureActive()
-                    val read = channel.readAvailable(buffer, 0, buffer.size)
-                    if (read < 0) break
-                    if (read == 0) continue
-                    if (total != null && read.toLong() > total - transferred || expectedSize > 0 && read.toLong() > expectedSize - transferred) throw StaleSingleArtifact()
-                    output.write(buffer, 0, read)
-                    transferred += read
-                    onBytes(transferred)
+            if (offset > 0) onBytes(offset)
+            try {
+                val resume = saved
+                return http.getPackage(url, {
+                    headers.forEach { (name, value) ->
+                        if (listOf(HttpHeaders.Host, HttpHeaders.ContentLength, HttpHeaders.Range, HttpHeaders.IfRange, HttpHeaders.AcceptEncoding)
+                                .none { name.equals(it, ignoreCase = true) }) header(name, value)
+                    }
+                    header(HttpHeaders.AcceptEncoding, "identity")
+                    if (offset > 0) {
+                        header(HttpHeaders.Range, "bytes=$offset-")
+                        if (resume != null) {
+                            header(HttpHeaders.IfRange, resume.etag)
+                        }
+                    }
+                }) { response ->
+                    if (response.request.url.protocol != URLProtocol.HTTPS && response.request.url.protocol != URLProtocol.HTTP) {
+                        throw IOException("Unsupported protocol: ${response.request.url.protocol.name}")
+                    }
+                    val encoding = response.headers[HttpHeaders.ContentEncoding]
+                    if (encoding != null && !encoding.equals("identity", true)) throw StaleSingleArtifact()
+                    val resolvedUrl = packageResourceIdentity(url, response.request.url.toString())
+                    val responseTag = response.headers[HttpHeaders.ETag]
+                    val total: Long?
+                    val appendMode: Boolean
+                    if (offset > 0 && response.status == HttpStatusCode.PartialContent) {
+                        val match = response.headers[HttpHeaders.ContentRange]?.let {
+                            Regex("bytes (\\d+)-(\\d+)/(\\d+)", RegexOption.IGNORE_CASE).matchEntire(it.trim())
+                        } ?: throw StaleSingleArtifact()
+                        val start = match.groupValues[1].toLongOrNull() ?: throw StaleSingleArtifact()
+                        val end = match.groupValues[2].toLongOrNull() ?: throw StaleSingleArtifact()
+                        total = match.groupValues[3].toLongOrNull() ?: throw StaleSingleArtifact()
+                        if (start != offset || total <= start || end != total - 1 || (expectedSize > 0 && total != expectedSize)) {
+                            throw StaleSingleArtifact()
+                        }
+                        appendMode = true
+                    } else {
+                        if (response.status != HttpStatusCode.OK) {
+                            throw IOException("下载失败: HTTP ${response.status.value}")
+                        }
+                        total = response.headers[HttpHeaders.ContentLength]?.toLongOrNull()
+                        if (total != null && (total < 0 || (expectedSize > 0 && total != expectedSize))) throw StaleSingleArtifact()
+                        target.parentFile?.mkdirs()
+                        clear(target)
+                        FileOutputStream(target, false).close()
+                        offset = 0L
+                        onBytes(0L)
+                        if (strong(responseTag) && requestIdentity.isNotEmpty()) {
+                            saved = Identity(responseTag!!, urlHash(resolvedUrl), requestIdentity)
+                            save(target, saved!!)
+                        }
+                        appendMode = false
+                    }
+                    var transferred = offset
+                    FileOutputStream(target, appendMode).buffered(128 * 1024).use { output ->
+                        val channel = response.bodyAsChannel()
+                        val buffer = ByteArray(128 * 1024)
+                        while (true) {
+                            coroutineContext.ensureActive()
+                            val read = channel.readAvailable(buffer, 0, buffer.size)
+                            if (read < 0) break
+                            if (read == 0) continue
+                            if (total != null && read.toLong() > total - transferred || expectedSize > 0 && read.toLong() > expectedSize - transferred) {
+                                throw StaleSingleArtifact()
+                            }
+                            output.write(buffer, 0, read)
+                            transferred += read
+                            onBytes(transferred)
+                        }
+                        output.flush()
+                    }
+                    if ((total != null && transferred != total) || (expectedSize > 0 && transferred != expectedSize)) {
+                        throw IOException("连接中断，已下载 $transferred/${total ?: expectedSize} 字节")
+                    }
+                    transferred
                 }
+            } catch (e: StaleSingleArtifact) {
+                throw e
+            } catch (e: IOException) {
+                lastError = e
+                if (attempt >= maxAttempts) throw e
+                delay(1_200L * attempt)
             }
-            if ((total != null && transferred != total) || (expectedSize > 0 && transferred != expectedSize)) throw IOException("Incomplete artifact: $transferred/${total ?: expectedSize}")
-            transferred
         }
+        throw lastError ?: IOException("下载中断，请重试")
     }
 }

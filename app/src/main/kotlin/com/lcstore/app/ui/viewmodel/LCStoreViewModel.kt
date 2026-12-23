@@ -201,7 +201,9 @@ data class SettingsUiState(
     val amoledBlack: Boolean = false,
     val autoTranslateEnabled: Boolean = true,
     val autoUpdateEnabled: Boolean = false,
+    val autoDownloadUpdates: Boolean = true,
     val autoUpdateWifiOnly: Boolean = true,
+    val downloadConcurrency: Int = 2,
     val confirmInstallerOnInstall: Boolean = true,
     val installerMode: InstallerMode = InstallerMode.STANDARD,
     val thirdPartyInstallerPackage: String = "",
@@ -259,7 +261,9 @@ class LCStoreViewModel(
             amoledBlack = uiPrefs.getBoolean("amoled_black", false),
             autoTranslateEnabled = uiPrefs.getBoolean("auto_translate", true),
             autoUpdateEnabled = uiPrefs.getBoolean("auto_update_enabled", false),
+            autoDownloadUpdates = uiPrefs.getBoolean("auto_download_updates", true),
             autoUpdateWifiOnly = uiPrefs.getBoolean("auto_update_wifi_only", true),
+            downloadConcurrency = uiPrefs.getInt("download_concurrency", 2).coerceIn(1, 3),
             confirmInstallerOnInstall = uiPrefs.getBoolean("confirm_installer_on_install", true),
         ),
     )
@@ -322,9 +326,12 @@ class LCStoreViewModel(
             checkSelfUpdate()
         }
 
-        // Keep Download Center saved packages & installed apps in sync in real time
+        // Keep Updates list, Download Center saved packages & installed apps in sync in real time!
         viewModelScope.launch {
-            downloads.installedPackages.collect {
+            downloads.installedPackages.collect { installedPkg ->
+                _mine.update { st ->
+                    st.copy(updates = st.updates.filterNot { it.packageName == installedPkg })
+                }
                 refreshSavedPackages()
                 loadInstalledApps()
             }
@@ -618,7 +625,23 @@ class LCStoreViewModel(
         uiPrefs.edit().putBoolean("auto_update_enabled", enabled).apply()
         _settings.update { it.copy(autoUpdateEnabled = enabled) }
         AutoUpdateScheduler.sync(context, enabled, _settings.value.autoUpdateWifiOnly)
-        showToast(if (enabled) "已开启后台定期自动检查更新" else "已关闭后台自动检查更新")
+        showToast(if (enabled) "已开启后台定期自动更新" else "已关闭后台自动更新")
+    }
+
+    fun setAutoDownloadUpdates(enabled: Boolean) {
+        uiPrefs.edit().putBoolean("auto_download_updates", enabled).apply()
+        _settings.update { it.copy(autoDownloadUpdates = enabled) }
+        showToast(if (enabled) "检测到新版将自动在后台下载" else "已切换为仅通知提醒，不自动下载")
+    }
+
+    fun setDownloadConcurrency(count: Int) {
+        val clamped = count.coerceIn(1, 3)
+        uiPrefs.edit().putInt("download_concurrency", clamped).apply()
+        _settings.update { it.copy(downloadConcurrency = clamped) }
+        viewModelScope.launch {
+            runCatching { installerPrefs.setDownloadConcurrency(clamped) }
+        }
+        showToast("已设置同时下载任务数为 $clamped")
     }
 
     fun setAutoUpdateWifiOnly(wifiOnly: Boolean) {
@@ -1143,7 +1166,19 @@ class LCStoreViewModel(
                         .sortedBy { it.appName.lowercase() }
                 }
             }.onSuccess { sorted ->
-                _mine.update { it.copy(installedApps = sorted, isLoadingInstalled = false) }
+                val installedVersions = sorted.associate { it.packageName to it.versionCode }
+                _mine.update { st ->
+                    // Automatically remove apps whose installed version already meets or exceeds the pending update
+                    val reconciledUpdates = st.updates.filterNot { upd ->
+                        val instCode = installedVersions[upd.packageName]
+                        instCode != null && upd.versionCode > 0L && instCode >= upd.versionCode
+                    }
+                    st.copy(
+                        installedApps = sorted,
+                        updates = reconciledUpdates,
+                        isLoadingInstalled = false,
+                    )
+                }
             }.onFailure {
                 _mine.update { it.copy(isLoadingInstalled = false) }
             }
@@ -1247,8 +1282,49 @@ class LCStoreViewModel(
     fun updateAllApps() {
         val list = _mine.value.updates
         if (list.isEmpty()) return
-        list.forEach { startDownload(it, isUpdate = true) }
-        showToast("已加入 ${list.size} 个更新任务到下载中心")
+        val runAll: () -> Unit = {
+            showToast("正在加入 ${list.size} 个更新任务到下载中心…")
+            viewModelScope.launch {
+                if (!verifyCurrentInstallerReady()) return@launch
+                for (app in list) {
+                    runCatching {
+                        val meta = marketSource.downloadUpdateMeta(app.source, app)
+                        downloads.start(meta, installAfterDownload = true)
+                    }
+                }
+            }
+        }
+        if (_settings.value.confirmInstallerOnInstall) {
+            pendingAfterInstallerConfirm = runAll
+            _showInstallerConfirmDialog.value = true
+        } else {
+            runAll()
+        }
+    }
+
+    fun retryDownload(task: DownloadState) {
+        val fromUpdates = _mine.value.updates.firstOrNull { it.packageName == task.packageName }
+        if (fromUpdates != null) {
+            startDownloadInternal(fromUpdates, isUpdate = true)
+            return
+        }
+        showToast("正在重新解析 ${task.displayName} 下载地址…")
+        viewModelScope.launch {
+            if (!verifyCurrentInstallerReady()) return@launch
+            val src = task.source ?: AppSource.XIAOMI
+            val detail = runCatching { marketSource.appDetail(src, task.appId, task.packageName, null) }.getOrNull()
+                ?: runCatching { marketSource.appDetail(AppSource.XIAOMI, 0L, task.packageName, null) }.getOrNull()
+            if (detail != null) {
+                runCatching {
+                    val meta = marketSource.downloadMeta(detail.app.source, detail.app)
+                    downloads.start(meta, installAfterDownload = true)
+                }.onFailure { err ->
+                    showToast("重试失败：${err.message ?: "请稍后再试"}")
+                }
+            } else {
+                showToast("未找到 ${task.displayName} 的下载地址，请进入详情页重试")
+            }
+        }
     }
 
     // ─── APP DETAIL & AUTO-TRANSLATE & HISTORICAL VERSIONS ─────────────────────
@@ -1610,6 +1686,8 @@ class LCStoreViewModel(
             val save = runCatching { installerPrefs.saveToDownloads() }.getOrDefault(false)
             val deleteAfter = runCatching { installerPrefs.deleteAfterUpdate() }.getOrDefault(true)
             val delta = runCatching { installerPrefs.deltaUpdateEnabled() }.getOrDefault(true)
+            val concurrency = uiPrefs.getInt("download_concurrency", 2).coerceIn(1, 3)
+            runCatching { installerPrefs.setDownloadConcurrency(concurrency) }
             _settings.update {
                 it.copy(
                     installerMode = mode,
@@ -1617,6 +1695,7 @@ class LCStoreViewModel(
                     saveToDownloads = save,
                     deleteAfterInstall = deleteAfter,
                     deltaUpdateEnabled = delta,
+                    downloadConcurrency = concurrency,
                 )
             }
         }

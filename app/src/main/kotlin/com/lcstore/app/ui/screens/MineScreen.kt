@@ -121,7 +121,9 @@ fun MineScreen(
     onSelectThirdPartyInstaller: (InstallerCandidate) -> Unit,
     onSetConfirmInstallerOnInstall: (Boolean) -> Unit,
     onSetAutoUpdateEnabled: (Boolean) -> Unit,
+    onSetAutoDownloadUpdates: (Boolean) -> Unit,
     onSetAutoUpdateWifiOnly: (Boolean) -> Unit,
+    onSetDownloadConcurrency: (Int) -> Unit,
     onSetDeleteAfterInstall: (Boolean) -> Unit,
     onSetSaveToDownloads: (Boolean) -> Unit,
     onSetDeltaUpdate: (Boolean) -> Unit,
@@ -627,9 +629,20 @@ fun MineScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("后台定期自动检查更新", style = MaterialTheme.typography.bodyLarge)
-                                Text("每 24 小时自动扫描新版本并发送通知提醒", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("每 12 小时在后台扫描新版本并联动更新", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Switch(checked = settingsState.autoUpdateEnabled, onCheckedChange = onSetAutoUpdateEnabled)
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("后台自动下载并更新", style = MaterialTheme.typography.bodyLarge)
+                                Text("Shizuku/Root 自动静默安装；标准模式后台预下载到下载中心", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Switch(checked = settingsState.autoDownloadUpdates, onCheckedChange = onSetAutoDownloadUpdates)
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -641,6 +654,22 @@ fun MineScreen(
                                 Text("开启后移动数据下不会消耗流量进行后台检查或下载", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Switch(checked = settingsState.autoUpdateWifiOnly, onCheckedChange = onSetAutoUpdateWifiOnly)
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("同时下载任务数（推荐 2，更稳定防断流）", style = MaterialTheme.typography.bodyMedium)
+                            val counts = listOf(1, 2, 3)
+                            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                counts.forEachIndexed { idx, count ->
+                                    SegmentedButton(
+                                        selected = settingsState.downloadConcurrency == count,
+                                        onClick = { onSetDownloadConcurrency(count) },
+                                        shape = SegmentedButtonDefaults.itemShape(idx, counts.size),
+                                    ) {
+                                        Text("${count} 个", style = MaterialTheme.typography.labelMedium)
+                                    }
+                                }
+                            }
                         }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                         Row(

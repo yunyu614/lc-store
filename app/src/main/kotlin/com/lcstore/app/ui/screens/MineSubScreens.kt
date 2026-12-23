@@ -133,6 +133,7 @@ private fun SubPageHeader(
 @Composable
 fun UpdatesSubScreen(
     state: MineUiState,
+    downloads: Map<String, DownloadState>,
     onceIgnores: List<IgnoredUpdate>,
     permanentIgnores: List<IgnoredUpdate>,
     onBack: () -> Unit,
@@ -140,6 +141,7 @@ fun UpdatesSubScreen(
     onUpdateAll: () -> Unit,
     onToggleUpdateSource: (AppSource) -> Unit,
     onDownloadUpdate: (MarketAppInfo) -> Unit,
+    onInstallDownloaded: (String) -> Unit,
     onIgnoreOnce: (MarketAppInfo) -> Unit,
     onIgnorePermanently: (MarketAppInfo) -> Unit,
     onRestoreOnce: (String) -> Unit,
@@ -301,58 +303,109 @@ fun UpdatesSubScreen(
         } else {
             items(state.updates, key = { "${it.packageName}:${it.source.token}" }) { app ->
                 var menuExpanded by remember { mutableStateOf(false) }
+                val dl = downloads[app.packageName]
+                val actionLabel = when (dl?.phase) {
+                    DownloadPhase.QUEUED -> "排队中"
+                    DownloadPhase.DOWNLOADING -> "${dl.progress ?: 0}%"
+                    DownloadPhase.FINALIZING -> "校验中"
+                    DownloadPhase.INSTALLING -> "安装中"
+                    DownloadPhase.AWAITING_USER_ACTION -> "待确认"
+                    DownloadPhase.DOWNLOADED -> "安装"
+                    DownloadPhase.PAUSED -> "继续"
+                    DownloadPhase.FAILED -> "重试"
+                    null -> "更新"
+                }
+                val isBusy = dl?.phase in setOf(
+                    DownloadPhase.QUEUED,
+                    DownloadPhase.DOWNLOADING,
+                    DownloadPhase.FINALIZING,
+                    DownloadPhase.INSTALLING,
+                    DownloadPhase.AWAITING_USER_ACTION,
+                )
                 BentoCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp, onClick = { onOpenAppDetail(app) }) {
-                    Row(
-                        modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        AppIconCard(app.icon, app.displayName, size = 50.dp, cornerRadius = 14.dp)
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(app.displayName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                text = "${app.installedVersionName.ifBlank { "旧版" }} → v${app.versionName}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                SourcePill(source = app.source)
-                                if (app.apkSize > 0) {
-                                    Text(FormatUtils.formatSize(app.apkSize), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Column {
+                        Row(
+                            modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            AppIconCard(app.icon, app.displayName, size = 50.dp, cornerRadius = 14.dp)
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(app.displayName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    text = "${app.installedVersionName.ifBlank { "旧版" }} → v${app.versionName}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    SourcePill(source = app.source)
+                                    if (app.apkSize > 0) {
+                                        Text(FormatUtils.formatSize(app.apkSize), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                            Surface(
+                                onClick = {
+                                    when {
+                                        dl?.isComplete == true -> onInstallDownloaded(app.packageName)
+                                        !isBusy -> onDownloadUpdate(app)
+                                    }
+                                },
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (dl?.phase == DownloadPhase.FAILED) {
+                                    MaterialTheme.colorScheme.errorContainer
+                                } else if (isBusy) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                },
+                            ) {
+                                Text(
+                                    text = actionLabel,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (dl?.phase == DownloadPhase.FAILED) {
+                                        MaterialTheme.colorScheme.onErrorContainer
+                                    } else if (isBusy) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onPrimary
+                                    },
+                                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
+                                    maxLines = 1,
+                                )
+                            }
+                            Box {
+                                IconButton(onClick = { menuExpanded = true }) {
+                                    Icon(Icons.Rounded.MoreVert, contentDescription = "忽略选项", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                                    DropdownMenuItem(
+                                        text = { Text("忽略本次更新 (v${app.versionName})") },
+                                        onClick = {
+                                            menuExpanded = false
+                                            onIgnoreOnce(app)
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("永久忽略此应用更新", color = MaterialTheme.colorScheme.error) },
+                                        onClick = {
+                                            menuExpanded = false
+                                            onIgnorePermanently(app)
+                                        },
+                                    )
                                 }
                             }
                         }
-                        Surface(
-                            onClick = { onDownloadUpdate(app) },
-                            shape = RoundedCornerShape(999.dp),
-                            color = MaterialTheme.colorScheme.primary,
-                        ) {
-                            Text(
-                                text = "更新",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
-                                maxLines = 1,
-                            )
-                        }
-                        Box {
-                            IconButton(onClick = { menuExpanded = true }) {
-                                Icon(Icons.Rounded.MoreVert, contentDescription = "忽略选项", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                                DropdownMenuItem(
-                                    text = { Text("忽略本次更新 (v${app.versionName})") },
-                                    onClick = {
-                                        menuExpanded = false
-                                        onIgnoreOnce(app)
-                                    },
+                        if (dl?.phase == DownloadPhase.DOWNLOADING || dl?.phase == DownloadPhase.FINALIZING) {
+                            val p = dl.progress
+                            if (p != null) {
+                                LinearProgressIndicator(
+                                    progress = { (p / 100f).coerceIn(0f, 1f) },
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(bottom = 10.dp).height(4.dp).clip(RoundedCornerShape(999.dp)),
                                 )
-                                DropdownMenuItem(
-                                    text = { Text("永久忽略此应用更新", color = MaterialTheme.colorScheme.error) },
-                                    onClick = {
-                                        menuExpanded = false
-                                        onIgnorePermanently(app)
-                                    },
+                            } else {
+                                LinearProgressIndicator(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(bottom = 10.dp).height(4.dp).clip(RoundedCornerShape(999.dp)),
                                 )
                             }
                         }
@@ -430,6 +483,7 @@ fun DownloadsSubScreen(
     onBack: () -> Unit,
     onRefreshSaved: () -> Unit,
     onInstallDownloaded: (String) -> Unit,
+    onRetryDownload: (DownloadState) -> Unit,
     onCancelDownload: (String) -> Unit,
     onClearDownload: (String) -> Unit,
     onInstallSaved: (String) -> Unit,
@@ -521,10 +575,28 @@ fun DownloadsSubScreen(
                                     }
                                 }
                             } else {
+                                if (task.phase == DownloadPhase.FAILED || task.phase == DownloadPhase.PAUSED) {
+                                    Surface(
+                                        onClick = { onRetryDownload(task) },
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                    ) {
+                                        Text(
+                                            text = if (task.phase == DownloadPhase.PAUSED) "继续" else "重试",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
                                 IconButton(
                                     onClick = {
-                                        if (task.phase == DownloadPhase.FAILED) onClearDownload(task.packageName)
-                                        else onCancelDownload(task.packageName)
+                                        if (task.phase == DownloadPhase.FAILED || task.phase == DownloadPhase.PAUSED) {
+                                            onClearDownload(task.packageName)
+                                        } else {
+                                            onCancelDownload(task.packageName)
+                                        }
                                     },
                                 ) {
                                     Icon(Icons.Rounded.Close, contentDescription = "取消")

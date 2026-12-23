@@ -253,6 +253,7 @@ fun LCStoreApp(
 
                         OverlayPage.UPDATES -> UpdatesSubScreen(
                             state = mineState,
+                            downloads = downloadStates,
                             onceIgnores = onceIgnores,
                             permanentIgnores = permanentIgnores,
                             onBack = ::popOverlay,
@@ -260,6 +261,7 @@ fun LCStoreApp(
                             onUpdateAll = viewModel::updateAllApps,
                             onToggleUpdateSource = viewModel::toggleUpdateSource,
                             onDownloadUpdate = { viewModel.startDownload(it, isUpdate = true) },
+                            onInstallDownloaded = viewModel::installDownloaded,
                             onIgnoreOnce = viewModel::ignoreUpdateOnce,
                             onIgnorePermanently = viewModel::ignoreUpdatePermanently,
                             onRestoreOnce = viewModel::restoreOnceIgnore,
@@ -274,6 +276,7 @@ fun LCStoreApp(
                             onBack = ::popOverlay,
                             onRefreshSaved = viewModel::refreshSavedPackages,
                             onInstallDownloaded = viewModel::installDownloaded,
+                            onRetryDownload = viewModel::retryDownload,
                             onCancelDownload = viewModel::cancelDownload,
                             onClearDownload = viewModel::clearDownload,
                             onInstallSaved = viewModel::installSavedPackage,
@@ -426,7 +429,9 @@ fun LCStoreApp(
                                         onSelectThirdPartyInstaller = viewModel::selectThirdPartyInstaller,
                                         onSetConfirmInstallerOnInstall = viewModel::setConfirmInstallerOnInstall,
                                         onSetAutoUpdateEnabled = viewModel::setAutoUpdateEnabled,
+                                        onSetAutoDownloadUpdates = viewModel::setAutoDownloadUpdates,
                                         onSetAutoUpdateWifiOnly = viewModel::setAutoUpdateWifiOnly,
+                                        onSetDownloadConcurrency = viewModel::setDownloadConcurrency,
                                         onSetDeleteAfterInstall = viewModel::setDeleteAfterInstall,
                                         onSetSaveToDownloads = viewModel::setSaveToDownloads,
                                         onSetDeltaUpdate = viewModel::setDeltaUpdateEnabled,
