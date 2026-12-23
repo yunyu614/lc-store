@@ -22,6 +22,7 @@ import com.lcstore.app.domain.model.market.GithubRelease
 import com.lcstore.app.domain.model.market.HistoricalVersion
 import com.lcstore.app.domain.model.market.MarketAppInfo
 import com.lcstore.app.domain.model.today.TodayFeaturedItem
+import com.lcstore.app.domain.model.update.IgnoredUpdate
 import com.lcstore.app.domain.model.update.UpdateHistoryEntry
 import com.lcstore.app.domain.repository.DeviceLoginStart
 import com.lcstore.app.domain.repository.DownloadRepository
@@ -42,6 +43,7 @@ import com.lcstore.app.domain.repository.SearchHistoryRepository
 import com.lcstore.app.domain.repository.TranslationRepository
 import com.lcstore.app.domain.repository.TranslationSettings
 import com.lcstore.app.domain.repository.UpdateHistoryRepository
+import com.lcstore.app.domain.repository.UpdatePreferencesRepository
 import com.lcstore.app.install.InstallerCheckResult
 import com.lcstore.app.install.InstallerPermissionChecker
 import com.lcstore.app.install.SystemInstallerTakeover
@@ -116,13 +118,21 @@ data class OpenSourceUiState(
     val isRateLimited: Boolean = false,
 )
 
+data class InstalledAppUiItem(
+    val packageName: String,
+    val appName: String,
+    val versionName: String,
+    val versionCode: Long,
+    val isSystemApp: Boolean,
+)
+
 data class MineUiState(
     val updateSources: Set<AppSource> = setOf(AppSource.XIAOMI, AppSource.WANDOUJIA),
     val updates: List<MarketAppInfo> = emptyList(),
     val isCheckingUpdates: Boolean = false,
     val checkingLabel: String = "",
     val updateError: String? = null,
-    val installedApps: List<InstalledPackage> = emptyList(),
+    val installedApps: List<InstalledAppUiItem> = emptyList(),
     val isLoadingInstalled: Boolean = false,
 )
 
@@ -185,6 +195,7 @@ class LCStoreViewModel(
     private val savedPackageRepo: SavedPackageRepository,
     private val updateHistoryRepo: UpdateHistoryRepository,
     private val installerDiscoveryRepo: InstallerDiscoveryRepository,
+    private val updatePrefs: UpdatePreferencesRepository,
     private val favoritesRepo: FavoritesRepository,
     private val installedRepo: InstalledPackagesRepository,
     private val searchHistoryRepo: SearchHistoryRepository,
@@ -249,6 +260,8 @@ class LCStoreViewModel(
     val downloadStates: StateFlow<Map<String, DownloadState>> = downloads.states
     val pendingMeteredDownloads: StateFlow<List<MeteredDownloadRequest>> = meteredConfirmation.pendingDownloads
     val downloadHistory: StateFlow<List<UpdateHistoryEntry>> = updateHistoryRepo.entries
+    val onceIgnores: StateFlow<List<IgnoredUpdate>> = updatePrefs.onceIgnores
+    val permanentIgnores: StateFlow<List<IgnoredUpdate>> = updatePrefs.permanentIgnores
     val pendingUserAction: StateFlow<InstallUserAction?> = downloads.pendingUserAction
     val githubTokenState: StateFlow<ReleaseTokenState> = releaseTokenRepo.state
 
@@ -913,19 +926,77 @@ class LCStoreViewModel(
     private fun loadCachedUpdates() {
         viewModelScope.launch {
             runCatching { marketSource.loadReconciledCachedUpdates() }
-                .onSuccess { list -> _mine.update { it.copy(updates = list) } }
+                .onSuccess { list ->
+                    _mine.update { it.copy(updates = list.filterNot { app -> updatePrefs.isIgnored(app) }) }
+                }
         }
     }
 
     fun loadInstalledApps() {
         viewModelScope.launch {
             _mine.update { it.copy(isLoadingInstalled = true) }
-            runCatching { installedRepo.installed() }
-                .onSuccess { list ->
-                    val sorted = list.filterNot { it.isSystemApp }.sortedBy { it.packageName }
-                    _mine.update { it.copy(installedApps = sorted, isLoadingInstalled = false) }
+            runCatching {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val pm = context.packageManager
+                    installedRepo.installed()
+                        .filterNot { it.isSystemApp }
+                        .map { pkg ->
+                            val label = runCatching {
+                                val appInfo = pm.getApplicationInfo(pkg.packageName, 0)
+                                pm.getApplicationLabel(appInfo)?.toString().orEmpty()
+                            }.getOrDefault("").ifBlank { pkg.packageName }
+                            InstalledAppUiItem(
+                                packageName = pkg.packageName,
+                                appName = label,
+                                versionName = pkg.versionName,
+                                versionCode = pkg.versionCode,
+                                isSystemApp = pkg.isSystemApp,
+                            )
+                        }
+                        .sortedBy { it.appName.lowercase() }
                 }
-                .onFailure { _mine.update { it.copy(isLoadingInstalled = false) } }
+            }.onSuccess { sorted ->
+                _mine.update { it.copy(installedApps = sorted, isLoadingInstalled = false) }
+            }.onFailure {
+                _mine.update { it.copy(isLoadingInstalled = false) }
+            }
+        }
+    }
+
+    fun ignoreUpdateOnce(app: MarketAppInfo) {
+        viewModelScope.launch {
+            runCatching { updatePrefs.ignoreOnce(app) }
+            _mine.update { st -> st.copy(updates = st.updates.filterNot { it.packageName == app.packageName }) }
+            showToast("已忽略 ${app.displayName} 本次更新 (v${app.versionName})")
+        }
+    }
+
+    fun ignoreUpdatePermanently(app: MarketAppInfo) {
+        viewModelScope.launch {
+            runCatching { updatePrefs.ignorePermanently(app) }
+            _mine.update { st -> st.copy(updates = st.updates.filterNot { it.packageName == app.packageName }) }
+            showToast("已永久忽略 ${app.displayName} 的更新提醒")
+        }
+    }
+
+    fun restoreOnceIgnore(packageName: String) {
+        viewModelScope.launch {
+            runCatching { updatePrefs.removeOnce(packageName) }
+            showToast("已恢复更新提醒，重新检查更新即可生效")
+        }
+    }
+
+    fun restorePermanentIgnore(packageName: String) {
+        viewModelScope.launch {
+            runCatching { updatePrefs.removePermanent(packageName) }
+            showToast("已取消永久忽略，重新检查更新即可生效")
+        }
+    }
+
+    fun removeFavorite(fav: FavoriteApp) {
+        viewModelScope.launch {
+            runCatching { favoritesRepo.remove(fav) }
+            showToast("已移出收藏夹")
         }
     }
 
@@ -949,6 +1020,7 @@ class LCStoreViewModel(
                             marketSource.checkUpdatesFlow(source).collect { batch ->
                                 synchronized(merged) {
                                     for (item in batch) {
+                                        if (updatePrefs.isIgnored(item)) continue
                                         val existing = merged[item.packageName]
                                         if (existing == null || item.versionCode > existing.versionCode) {
                                             merged[item.packageName] = item

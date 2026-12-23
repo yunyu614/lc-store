@@ -1,10 +1,16 @@
 package com.lcstore.app.ui.screens
 
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.provider.Settings
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -23,34 +29,46 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.InstallMobile
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,6 +78,7 @@ import com.lcstore.app.domain.model.download.DownloadState
 import com.lcstore.app.domain.model.installer.SavedPackage
 import com.lcstore.app.domain.model.market.AppSource
 import com.lcstore.app.domain.model.market.MarketAppInfo
+import com.lcstore.app.domain.model.update.IgnoredUpdate
 import com.lcstore.app.domain.model.update.UpdateHistoryEntry
 import com.lcstore.app.domain.repository.FavoriteApp
 import com.lcstore.app.ui.components.AppIconCard
@@ -70,37 +89,59 @@ import com.lcstore.app.ui.model.SourceCatalog
 import com.lcstore.app.ui.viewmodel.MineUiState
 
 @Composable
-private fun SubPageHeader(title: String, subtitle: String, onBack: () -> Unit) {
+private fun SubPageHeader(
+    title: String,
+    subtitle: String,
+    onBack: () -> Unit,
+    trailing: (@Composable () -> Unit)? = null,
+) {
     Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Surface(
-            onClick = onBack,
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surface,
-            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回", modifier = Modifier.padding(10.dp).size(20.dp))
+            Surface(
+                onClick = onBack,
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surface,
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回", modifier = Modifier.padding(10.dp).size(20.dp))
+            }
+            Column {
+                Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                Text(title, style = MaterialTheme.typography.headlineMedium)
+            }
         }
-        Column {
-            Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-            Text(title, style = MaterialTheme.typography.headlineMedium)
-        }
+        trailing?.invoke()
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UpdatesSubScreen(
     state: MineUiState,
+    onceIgnores: List<IgnoredUpdate>,
+    permanentIgnores: List<IgnoredUpdate>,
     onBack: () -> Unit,
     onCheckUpdates: () -> Unit,
     onUpdateAll: () -> Unit,
     onToggleUpdateSource: (AppSource) -> Unit,
     onDownloadUpdate: (MarketAppInfo) -> Unit,
+    onIgnoreOnce: (MarketAppInfo) -> Unit,
+    onIgnorePermanently: (MarketAppInfo) -> Unit,
+    onRestoreOnce: (String) -> Unit,
+    onRestorePermanent: (String) -> Unit,
     onOpenAppDetail: (MarketAppInfo) -> Unit,
 ) {
     val context = LocalContext.current
+    var showIgnoredSheet by remember { mutableStateOf(false) }
+    val totalIgnored = onceIgnores.size + permanentIgnores.size
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -110,7 +151,34 @@ fun UpdatesSubScreen(
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 36.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        item { SubPageHeader("聚合应用更新", "UPDATES", onBack) }
+        item {
+            SubPageHeader(
+                title = "聚合应用更新",
+                subtitle = "UPDATES",
+                onBack = onBack,
+                trailing = {
+                    Surface(
+                        onClick = { showIgnoredSheet = true },
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(Icons.Rounded.VisibilityOff, null, modifier = Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                text = if (totalIgnored > 0) "已忽略 ($totalIgnored)" else "忽略管理",
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                },
+            )
+        }
 
         if (state.installedApps.isEmpty() && !state.isLoadingInstalled) {
             item {
@@ -224,11 +292,12 @@ fun UpdatesSubScreen(
             }
         } else {
             items(state.updates, key = { "${it.packageName}:${it.source.token}" }) { app ->
+                var menuExpanded by remember { mutableStateOf(false) }
                 BentoCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp, onClick = { onOpenAppDetail(app) }) {
                     Row(
-                        modifier = Modifier.padding(14.dp),
+                        modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         AppIconCard(app.icon, app.displayName, size = 50.dp, cornerRadius = 14.dp)
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -254,13 +323,93 @@ fun UpdatesSubScreen(
                                 text = "更新",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
                                 maxLines = 1,
                             )
+                        }
+                        Box {
+                            IconButton(onClick = { menuExpanded = true }) {
+                                Icon(Icons.Rounded.MoreVert, contentDescription = "忽略选项", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("忽略本次更新 (v${app.versionName})") },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onIgnoreOnce(app)
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("永久忽略此应用更新", color = MaterialTheme.colorScheme.error) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onIgnorePermanently(app)
+                                    },
+                                )
+                            }
                         }
                     }
                 }
             }
+        }
+    }
+
+    if (showIgnoredSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showIgnoredSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = MaterialTheme.colorScheme.surface,
+        ) {
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(start = 22.dp, end = 22.dp, bottom = 36.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                item { Text("已忽略的更新 ($totalIgnored)", style = MaterialTheme.typography.titleLarge) }
+                if (totalIgnored == 0) {
+                    item {
+                        Text(
+                            text = "暂无已忽略的应用更新。在更新列表中点击右侧「⋮」可选择忽略本次更新或永久忽略。",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                if (onceIgnores.isNotEmpty()) {
+                    item { Text("忽略本次更新 (${onceIgnores.size})", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) }
+                    items(onceIgnores, key = { "once:${it.packageName}" }) { item ->
+                        IgnoredRow(item, "忽略 v${item.versionName}") { onRestoreOnce(item.packageName) }
+                    }
+                }
+                if (permanentIgnores.isNotEmpty()) {
+                    item { Text("永久忽略 (${permanentIgnores.size})", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.error) }
+                    items(permanentIgnores, key = { "perm:${it.packageName}" }) { item ->
+                        IgnoredRow(item, "已永久忽略") { onRestorePermanent(item.packageName) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun IgnoredRow(item: IgnoredUpdate, subtitle: String, onRestore: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        AppIconCard(item.icon, item.displayName, size = 40.dp, cornerRadius = 11.dp)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(item.displayName.ifBlank { item.packageName }, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Surface(
+            onClick = onRestore,
+            shape = RoundedCornerShape(999.dp),
+            color = MaterialTheme.colorScheme.primaryContainer,
+        ) {
+            Text("恢复", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
         }
     }
 }
@@ -398,11 +547,7 @@ fun DownloadsSubScreen(
                         AppIconCard(pkg.icon, pkg.displayName, size = 44.dp, cornerRadius = 12.dp)
                         Column(modifier = Modifier.weight(1f)) {
                             Text(pkg.displayName.ifBlank { pkg.fileName }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                text = "v${pkg.versionName} · ${FormatUtils.formatSize(pkg.size)}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            Text("v${pkg.versionName} · ${FormatUtils.formatSize(pkg.size)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Surface(
                             onClick = { onInstallSaved(pkg.id) },
@@ -461,14 +606,20 @@ fun DownloadsSubScreen(
 }
 
 @Composable
-fun VaultSubScreen(
-    state: MineUiState,
+fun FavoritesSubScreen(
     favorites: List<FavoriteApp>,
     onBack: () -> Unit,
     onOpenFavorite: (FavoriteApp) -> Unit,
-    onOpenAppDetail: (MarketAppInfo) -> Unit,
+    onRemoveFavorite: (FavoriteApp) -> Unit,
 ) {
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var query by remember { mutableStateOf("") }
+    val filtered = remember(favorites, query) {
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) favorites else favorites.filter {
+            it.displayName.lowercase().contains(q) || it.packageName.lowercase().contains(q)
+        }
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -478,58 +629,133 @@ fun VaultSubScreen(
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 36.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        item { SubPageHeader("收藏与已安装", "VAULT", onBack) }
-        item {
-            val labels = listOf("我的收藏 (${favorites.size})", "已安装 (${state.installedApps.size})")
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                labels.forEachIndexed { i, label ->
-                    SegmentedButton(
-                        selected = tab == i,
-                        onClick = { tab = i },
-                        shape = SegmentedButtonDefaults.itemShape(i, labels.size),
-                    ) {
-                        Text(label, style = MaterialTheme.typography.labelMedium)
-                    }
-                }
+        item { SubPageHeader("我的收藏", "FAVORITES · ${favorites.size}", onBack) }
+
+        if (favorites.size > 3) {
+            item {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("筛选已收藏应用…") },
+                    singleLine = true,
+                    leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                    shape = RoundedCornerShape(18.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surface,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
-        if (tab == 0) {
-            if (favorites.isEmpty()) {
-                item {
-                    BentoCard(modifier = Modifier.fillMaxWidth()) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(28.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Icon(Icons.Rounded.Bookmark, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(30.dp))
-                            Text("暂无收藏应用", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-                        }
-                    }
-                }
-            } else {
-                items(favorites, key = { "${it.source.token}:${it.appId}:${it.packageName}" }) { fav ->
-                    BentoCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp, onClick = { onOpenFavorite(fav) }) {
-                        Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            AppIconCard(fav.icon, fav.displayName, size = 44.dp, cornerRadius = 12.dp)
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(fav.displayName, style = MaterialTheme.typography.titleMedium, maxLines = 1)
-                                SourcePill(source = fav.source)
-                            }
-                        }
+
+        if (filtered.isEmpty()) {
+            item {
+                BentoCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(28.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(Icons.Rounded.Bookmark, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
+                        Text(if (favorites.isEmpty()) "暂无收藏应用" else "未找到匹配收藏", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                        Text(
+                            text = "在任意应用详情页点击右上角书签即可加入收藏",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
                     }
                 }
             }
         } else {
-            if (state.installedApps.isEmpty()) {
-                item {
-                    BentoCard(modifier = Modifier.fillMaxWidth()) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(28.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text("未读取到已安装应用", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+            items(filtered, key = { "${it.source.token}:${it.appId}:${it.packageName}" }) { fav ->
+                BentoCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp, onClick = { onOpenFavorite(fav) }) {
+                    Row(
+                        modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        AppIconCard(fav.icon, fav.displayName, size = 46.dp, cornerRadius = 13.dp)
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(fav.displayName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            SourcePill(source = fav.source)
+                        }
+                        IconButton(onClick = { onRemoveFavorite(fav) }) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "移出收藏", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun InstalledAppsSubScreen(
+    state: MineUiState,
+    onBack: () -> Unit,
+    onOpenAppDetail: (MarketAppInfo) -> Unit,
+) {
+    var query by remember { mutableStateOf("") }
+    val filtered = remember(state.installedApps, query) {
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) state.installedApps else state.installedApps.filter {
+            it.appName.lowercase().contains(q) || it.packageName.lowercase().contains(q)
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .statusBarsPadding()
+            .navigationBarsPadding(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 36.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item { SubPageHeader("已安装应用", "INSTALLED · ${state.installedApps.size}", onBack) }
+
+        item {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text("搜索本机应用名或包名…") },
+                singleLine = true,
+                leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                trailingIcon = {
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { query = "" }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "清除")
+                        }
+                    }
+                },
+                shape = RoundedCornerShape(18.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        if (filtered.isEmpty()) {
+            item {
+                BentoCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(28.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(Icons.Rounded.Apps, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
+                        Text(
+                            text = if (state.installedApps.isEmpty()) "未读取到已安装应用" else "未找到匹配的应用",
+                            style = MaterialTheme.typography.titleMedium,
+                            textAlign = TextAlign.Center,
+                        )
+                        if (state.installedApps.isEmpty()) {
                             Text(
                                 text = "请在系统应用权限中开启「读取应用列表」权限",
                                 style = MaterialTheme.typography.bodySmall,
@@ -539,42 +765,84 @@ fun VaultSubScreen(
                         }
                     }
                 }
-            } else {
-                items(state.installedApps, key = { it.packageName }) { pkg ->
-                    BentoCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        cornerRadius = 18.dp,
-                        onClick = {
-                            onOpenAppDetail(
-                                MarketAppInfo(
-                                    appId = 0L,
-                                    packageName = pkg.packageName,
-                                    displayName = pkg.packageName.substringAfterLast('.'),
-                                    publisherName = "",
-                                    versionName = pkg.versionName,
-                                    versionCode = pkg.versionCode,
-                                    icon = "",
-                                    apkSize = 0L,
-                                    ratingScore = 0.0,
-                                    source = AppSource.WANDOUJIA,
-                                ),
-                            )
-                        },
+            }
+        } else {
+            items(filtered, key = { it.packageName }) { item ->
+                BentoCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    cornerRadius = 20.dp,
+                    onClick = {
+                        onOpenAppDetail(
+                            MarketAppInfo(
+                                appId = 0L,
+                                packageName = item.packageName,
+                                displayName = item.appName,
+                                publisherName = "",
+                                versionName = item.versionName,
+                                versionCode = item.versionCode,
+                                icon = "",
+                                apkSize = 0L,
+                                ratingScore = 0.0,
+                                source = AppSource.WANDOUJIA,
+                            ),
+                        )
+                    },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(pkg.packageName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text("v${pkg.versionName} (${pkg.versionCode})", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Text("历史版本 →", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        LocalInstalledAppIcon(packageName = item.packageName, appName = item.appName)
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = item.appName,
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "v${item.versionName} · ${item.packageName}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
+                        Text("详情 →", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun LocalInstalledAppIcon(packageName: String, appName: String) {
+    val context = LocalContext.current
+    val bitmap = remember(packageName) {
+        runCatching {
+            val drawable = context.packageManager.getApplicationIcon(packageName)
+            drawableToBitmap(drawable, 112)
+        }.getOrNull()
+    }
+    if (bitmap != null) {
+        Image(
+            bitmap = bitmap.asImageBitmap(),
+            contentDescription = appName,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.size(46.dp).clip(RoundedCornerShape(13.dp)),
+        )
+    } else {
+        AppIconCard(iconUrl = "", appName = appName, size = 46.dp, cornerRadius = 13.dp)
+    }
+}
+
+private fun drawableToBitmap(drawable: Drawable, sizePx: Int): Bitmap {
+    if (drawable is BitmapDrawable && drawable.bitmap != null) return drawable.bitmap
+    val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bmp)
+    drawable.setBounds(0, 0, canvas.width, canvas.height)
+    drawable.draw(canvas)
+    return bmp
 }

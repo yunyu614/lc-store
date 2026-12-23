@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -106,7 +107,8 @@ fun MineScreen(
     githubLogin: GithubLoginUiState,
     onOpenUpdates: () -> Unit,
     onOpenDownloads: () -> Unit,
-    onOpenVault: () -> Unit,
+    onOpenFavorites: () -> Unit,
+    onOpenInstalled: () -> Unit,
     onOpenAbout: () -> Unit,
     onStartGithubLogin: () -> Unit,
     onCancelGithubLogin: () -> Unit,
@@ -237,10 +239,10 @@ fun MineScreen(
                     Box(Modifier.width(0.75.dp).height(28.dp).background(MaterialTheme.colorScheme.outlineVariant))
                     CompactStatAction(
                         value = favorites.size.toString(),
-                        label = "收藏与已装",
+                        label = "我的收藏",
                         accent = EmeraldMint,
                         modifier = Modifier.weight(1f),
-                        onClick = onOpenVault,
+                        onClick = onOpenFavorites,
                     )
                 }
             }
@@ -274,10 +276,19 @@ fun MineScreen(
                 CompactRowItem(
                     icon = Icons.Rounded.Bookmark,
                     iconTint = EmeraldMint,
-                    title = "收藏夹与已安装",
-                    subtitle = "书签应用及本机应用历史版本",
-                    trailingValue = "${mineState.installedApps.size}",
-                    onClick = onOpenVault,
+                    title = "我的收藏",
+                    subtitle = "独立管理已收藏的应用与开源项目",
+                    trailingValue = if (favorites.isNotEmpty()) "${favorites.size}" else "",
+                    onClick = onOpenFavorites,
+                )
+                RowDivider()
+                CompactRowItem(
+                    icon = Icons.Rounded.Apps,
+                    iconTint = Color(0xFF8B5CF6),
+                    title = "已安装应用",
+                    subtitle = "按应用名浏览本机应用与历史版本",
+                    trailingValue = if (mineState.installedApps.isNotEmpty()) "${mineState.installedApps.size}" else "",
+                    onClick = onOpenInstalled,
                 )
             }
         }

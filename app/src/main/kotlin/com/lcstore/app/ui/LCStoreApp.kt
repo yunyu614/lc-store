@@ -53,11 +53,12 @@ import com.lcstore.app.ui.screens.AppDetailScreen
 import com.lcstore.app.ui.screens.CategoryScreen
 import com.lcstore.app.ui.screens.DiscoverScreen
 import com.lcstore.app.ui.screens.DownloadsSubScreen
+import com.lcstore.app.ui.screens.FavoritesSubScreen
+import com.lcstore.app.ui.screens.InstalledAppsSubScreen
 import com.lcstore.app.ui.screens.MineScreen
 import com.lcstore.app.ui.screens.OnboardingScreen
 import com.lcstore.app.ui.screens.OpenSourceScreen
 import com.lcstore.app.ui.screens.UpdatesSubScreen
-import com.lcstore.app.ui.screens.VaultSubScreen
 import com.lcstore.app.ui.theme.LCStoreTheme
 import com.lcstore.app.ui.viewmodel.LCStoreViewModel
 import dev.chrisbanes.haze.hazeSource
@@ -75,7 +76,8 @@ private enum class OverlayPage {
     DETAIL,
     UPDATES,
     DOWNLOADS,
-    VAULT,
+    FAVORITES,
+    INSTALLED,
     ABOUT,
 }
 
@@ -100,6 +102,8 @@ fun LCStoreApp(
     val showFirstInstallScopePrompt by viewModel.showFirstInstallScopePrompt.collectAsStateWithLifecycle()
     val savedPackages by viewModel.savedPackages.collectAsStateWithLifecycle()
     val downloadHistory by viewModel.downloadHistory.collectAsStateWithLifecycle()
+    val onceIgnores by viewModel.onceIgnores.collectAsStateWithLifecycle()
+    val permanentIgnores by viewModel.permanentIgnores.collectAsStateWithLifecycle()
     val installerCandidates by viewModel.installerCandidates.collectAsStateWithLifecycle()
     val favorites by viewModel.favorites.collectAsStateWithLifecycle()
     val toastMessage by viewModel.toastMessage.collectAsStateWithLifecycle()
@@ -232,11 +236,17 @@ fun LCStoreApp(
 
                         OverlayPage.UPDATES -> UpdatesSubScreen(
                             state = mineState,
+                            onceIgnores = onceIgnores,
+                            permanentIgnores = permanentIgnores,
                             onBack = ::popOverlay,
                             onCheckUpdates = viewModel::checkUpdates,
                             onUpdateAll = viewModel::updateAllApps,
                             onToggleUpdateSource = viewModel::toggleUpdateSource,
                             onDownloadUpdate = { viewModel.startDownload(it, isUpdate = true) },
+                            onIgnoreOnce = viewModel::ignoreUpdateOnce,
+                            onIgnorePermanently = viewModel::ignoreUpdatePermanently,
+                            onRestoreOnce = viewModel::restoreOnceIgnore,
+                            onRestorePermanent = viewModel::restorePermanentIgnore,
                             onOpenAppDetail = ::openDetail,
                         )
 
@@ -254,8 +264,7 @@ fun LCStoreApp(
                             onClearHistory = viewModel::clearDownloadHistory,
                         )
 
-                        OverlayPage.VAULT -> VaultSubScreen(
-                            state = mineState,
+                        OverlayPage.FAVORITES -> FavoritesSubScreen(
                             favorites = favorites,
                             onBack = ::popOverlay,
                             onOpenFavorite = { fav ->
@@ -275,6 +284,12 @@ fun LCStoreApp(
                                     ),
                                 )
                             },
+                            onRemoveFavorite = viewModel::removeFavorite,
+                        )
+
+                        OverlayPage.INSTALLED -> InstalledAppsSubScreen(
+                            state = mineState,
+                            onBack = ::popOverlay,
                             onOpenAppDetail = ::openDetail,
                         )
 
@@ -355,9 +370,10 @@ fun LCStoreApp(
                                             viewModel.refreshSavedPackages()
                                             overlayStack.add(OverlayPage.DOWNLOADS)
                                         },
-                                        onOpenVault = {
+                                        onOpenFavorites = { overlayStack.add(OverlayPage.FAVORITES) },
+                                        onOpenInstalled = {
                                             viewModel.loadInstalledApps()
-                                            overlayStack.add(OverlayPage.VAULT)
+                                            overlayStack.add(OverlayPage.INSTALLED)
                                         },
                                         onOpenAbout = { overlayStack.add(OverlayPage.ABOUT) },
                                         onStartGithubLogin = viewModel::startGithubDeviceLogin,
