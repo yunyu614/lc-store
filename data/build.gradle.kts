@@ -5,7 +5,11 @@ plugins {
 
 android {
     namespace = "com.lcstore.app.data"
-    compileSdk = 36
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
 
     defaultConfig {
         minSdk = 26

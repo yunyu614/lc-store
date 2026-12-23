@@ -8,12 +8,16 @@ plugins {
 
 android {
     namespace = "com.lcstore.app"
-    compileSdk = 36
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
 
     defaultConfig {
         applicationId = "com.lcstore.app"
         minSdk = 26
-        targetSdk = 36
+        targetSdk = 37
         versionCode = 100
         versionName = "1.0.0"
 
