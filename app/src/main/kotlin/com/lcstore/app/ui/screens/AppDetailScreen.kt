@@ -651,28 +651,4 @@ private fun DetailMetricCell(
             )
         }
     }
-
-    previewScreenshotUrl?.let { url ->
-        Dialog(
-            onDismissRequest = { previewScreenshotUrl = null },
-            properties = DialogProperties(usePlatformDefaultWidth = false),
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.92f))
-                    .clickable { previewScreenshotUrl = null },
-                contentAlignment = Alignment.Center,
-            ) {
-                AsyncImage(
-                    model = url,
-                    contentDescription = "截图预览",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(16.dp),
-                )
-            }
-        }
-    }
 }
