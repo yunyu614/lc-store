@@ -27,7 +27,17 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Build Debug & Release APKs
-        run: ./gradlew :app:assembleDebug :app:assembleRelease --console=plain
+        env:
+          LCSTORE_KEYSTORE_BASE64: ${{ secrets.LCSTORE_KEYSTORE_BASE64 }}
+          LCSTORE_KEYSTORE_PASS: ${{ secrets.LCSTORE_KEYSTORE_PASS }}
+          LCSTORE_KEY_ALIAS: ${{ secrets.LCSTORE_KEY_ALIAS }}
+          LCSTORE_KEY_PASS: ${{ secrets.LCSTORE_KEY_PASS }}
+        run: |
+          if [ -n "$LCSTORE_KEYSTORE_BASE64" ]; then
+            export LCSTORE_KEYSTORE_PATH="$RUNNER_TEMP/lcstore-release.p12"
+            printf '%s' "$LCSTORE_KEYSTORE_BASE64" | base64 --decode > "$LCSTORE_KEYSTORE_PATH"
+          fi
+          ./gradlew :app:assembleDebug :app:assembleRelease --console=plain
 
       - name: Rename APKs
         run: |

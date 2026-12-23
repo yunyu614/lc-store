@@ -18,8 +18,8 @@ android {
         applicationId = "com.lcstore.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 230
-        versionName = "2.3.0"
+        versionCode = 231
+        versionName = "2.3.1"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
@@ -36,6 +36,29 @@ android {
         buildConfig = true
     }
 
+    val keystorePath = providers.environmentVariable("LCSTORE_KEYSTORE_PATH").orNull
+    val keystorePass = providers.environmentVariable("LCSTORE_KEYSTORE_PASS").orNull
+    val keyAliasEnv = providers.environmentVariable("LCSTORE_KEY_ALIAS").orNull
+    val keyPassEnv = providers.environmentVariable("LCSTORE_KEY_PASS").orNull
+    val hasReleaseSigning = !keystorePath.isNullOrBlank() &&
+        !keystorePass.isNullOrBlank() &&
+        !keyAliasEnv.isNullOrBlank() &&
+        !keyPassEnv.isNullOrBlank()
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(keystorePath!!)
+                storePassword = keystorePass
+                keyAlias = keyAliasEnv
+                keyPassword = keyPassEnv
+                storeType = "PKCS12"
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
@@ -44,12 +67,18 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // Sign release with debug keystore fallback when CI signing secrets aren't configured
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
