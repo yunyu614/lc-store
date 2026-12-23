@@ -1,6 +1,7 @@
 package com.lcstore.app.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,6 +46,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -55,6 +57,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
 import com.lcstore.app.domain.model.download.DownloadPhase
 import com.lcstore.app.domain.model.download.DownloadState
@@ -89,6 +93,7 @@ fun AppDetailScreen(
     val app = state.app
     val detail = state.detail
     var activeTab by remember { mutableIntStateOf(0) }
+    var previewScreenshotUrl by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(activeTab, app?.packageName) {
         if (activeTab == 1 && state.historicalVersions.isEmpty() && !state.isLoadingHistory) {
@@ -280,7 +285,7 @@ fun AppDetailScreen(
             }
         }
 
-        // Screenshots Carousel
+        // Screenshots Carousel (tap to open full-screen Lightbox)
         val screenshots = detail?.screenshots.orEmpty()
         if (screenshots.isNotEmpty()) {
             item {
@@ -294,7 +299,8 @@ fun AppDetailScreen(
                                 .height(240.dp)
                                 .width(136.dp)
                                 .clip(RoundedCornerShape(20.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainer),
+                                .background(MaterialTheme.colorScheme.surfaceContainer)
+                                .clickable { previewScreenshotUrl = shot.url },
                         )
                     }
                 }
@@ -593,6 +599,30 @@ fun AppDetailScreen(
             }
         }
     }
+
+    previewScreenshotUrl?.let { url ->
+        Dialog(
+            onDismissRequest = { previewScreenshotUrl = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.92f))
+                    .clickable { previewScreenshotUrl = null },
+                contentAlignment = Alignment.Center,
+            ) {
+                AsyncImage(
+                    model = url,
+                    contentDescription = "截图预览",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(16.dp),
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -619,6 +649,30 @@ private fun DetailMetricCell(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+    }
+
+    previewScreenshotUrl?.let { url ->
+        Dialog(
+            onDismissRequest = { previewScreenshotUrl = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.92f))
+                    .clickable { previewScreenshotUrl = null },
+                contentAlignment = Alignment.Center,
+            ) {
+                AsyncImage(
+                    model = url,
+                    contentDescription = "截图预览",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(16.dp),
+                )
+            }
         }
     }
 }

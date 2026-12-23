@@ -46,6 +46,7 @@ import com.lcstore.app.domain.model.today.TodayFeaturedItem
 import com.lcstore.app.ui.components.AppIconCard
 import com.lcstore.app.ui.components.BentoCard
 import com.lcstore.app.ui.components.FormatUtils
+import com.lcstore.app.ui.components.ShimmerAppListSkeleton
 import com.lcstore.app.ui.components.SourcePill
 import com.lcstore.app.ui.model.SourceCatalog
 import com.lcstore.app.ui.viewmodel.DiscoverUiState
@@ -179,11 +180,7 @@ fun DiscoverScreen(
 
         // 2. Loading / Error / Hero + Magazine Feed
         if (state.isLoading && state.items.isEmpty()) {
-            item {
-                Box(Modifier.fillMaxWidth().height(240.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(strokeWidth = 3.dp)
-                }
-            }
+            item { ShimmerAppListSkeleton(count = 5) }
         } else if (state.error != null && state.items.isEmpty()) {
             item {
                 BentoCard(modifier = Modifier.fillMaxWidth()) {

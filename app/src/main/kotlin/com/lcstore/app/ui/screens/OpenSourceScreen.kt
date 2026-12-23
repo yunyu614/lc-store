@@ -43,6 +43,7 @@ import com.lcstore.app.ui.components.AppIconCard
 import com.lcstore.app.ui.components.BentoCard
 import com.lcstore.app.ui.components.EditorialSectionHeader
 import com.lcstore.app.ui.components.FormatUtils
+import com.lcstore.app.ui.components.ShimmerAppListSkeleton
 import com.lcstore.app.ui.components.SourcePill
 import com.lcstore.app.ui.model.SourceCatalog
 import com.lcstore.app.ui.theme.AmberGold
@@ -169,16 +170,7 @@ fun OpenSourceScreen(
         }
 
         if (state.isLoading) {
-            item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(220.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CircularProgressIndicator(strokeWidth = 3.dp)
-                }
-            }
+            item { ShimmerAppListSkeleton(count = 6) }
         } else if (state.error != null) {
             item {
                 BentoCard(modifier = Modifier.fillMaxWidth()) {

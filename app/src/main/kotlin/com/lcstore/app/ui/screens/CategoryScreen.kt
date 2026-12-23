@@ -41,6 +41,7 @@ import com.lcstore.app.domain.model.market.MarketAppInfo
 import com.lcstore.app.ui.components.AppIconCard
 import com.lcstore.app.ui.components.BentoCard
 import com.lcstore.app.ui.components.FormatUtils
+import com.lcstore.app.ui.components.ShimmerAppListSkeleton
 import com.lcstore.app.ui.components.SourcePill
 import com.lcstore.app.ui.model.SourceCatalog
 import com.lcstore.app.ui.viewmodel.CategoryUiState
@@ -199,11 +200,7 @@ fun CategoryScreen(
         }
 
         if (state.isLoading) {
-            item {
-                Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(strokeWidth = 3.dp)
-                }
-            }
+            item { ShimmerAppListSkeleton(count = 6) }
         } else if (state.error != null && state.apps.isEmpty()) {
             item {
                 BentoCard(modifier = Modifier.fillMaxWidth()) {

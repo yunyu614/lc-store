@@ -80,6 +80,8 @@ private enum class OverlayPage {
 
 @Composable
 fun LCStoreApp(
+    deepLinkPackage: String? = null,
+    onConsumeDeepLink: () -> Unit = {},
     viewModel: LCStoreViewModel = koinViewModel(),
 ) {
     val context = LocalContext.current
@@ -110,6 +112,26 @@ fun LCStoreApp(
         val msg = toastMessage ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(msg)
         viewModel.consumeToast()
+    }
+
+    LaunchedEffect(deepLinkPackage) {
+        val pkg = deepLinkPackage ?: return@LaunchedEffect
+        viewModel.openAppDetail(
+            MarketAppInfo(
+                appId = 0L,
+                packageName = pkg,
+                displayName = pkg.substringAfterLast('.'),
+                publisherName = "",
+                versionName = "",
+                versionCode = 0L,
+                icon = "",
+                apkSize = 0L,
+                ratingScore = 0.0,
+                source = com.lcstore.app.domain.model.market.AppSource.WANDOUJIA,
+            ),
+        )
+        overlayStack.add(OverlayPage.DETAIL)
+        onConsumeDeepLink()
     }
 
     BackHandler(enabled = overlayStack.isNotEmpty() || (selectedTab == Routes.DISCOVER && searchState.isSearchActive)) {

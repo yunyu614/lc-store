@@ -1,15 +1,25 @@
 package com.lcstore.app.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -17,6 +27,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,12 +39,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -58,11 +72,22 @@ fun BentoCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(cornerRadius)
-    val border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+    val border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
     if (onClick != null) {
+        val interactionSource = remember { MutableInteractionSource() }
+        val pressed by interactionSource.collectIsPressedAsState()
+        val scale by animateFloatAsState(
+            targetValue = if (pressed) 0.982f else 1f,
+            animationSpec = spring(dampingRatio = 0.72f, stiffness = 550f),
+            label = "cardPressScale",
+        )
         Surface(
             onClick = onClick,
-            modifier = modifier,
+            interactionSource = interactionSource,
+            modifier = modifier.graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            },
             shape = shape,
             color = containerColor,
             border = border,
@@ -79,6 +104,72 @@ fun BentoCard(
             tonalElevation = 0.dp,
         ) {
             Column(content = content)
+        }
+    }
+}
+
+@Composable
+fun ShimmerAppListSkeleton(count: Int = 5) {
+    val transition = rememberInfiniteTransition(label = "shimmer")
+    val translate by transition.animateFloat(
+        initialValue = -300f,
+        targetValue = 900f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1150, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "shimmerX",
+    )
+    val base = MaterialTheme.colorScheme.surfaceVariant
+    val highlight = MaterialTheme.colorScheme.surface
+    val brush = Brush.linearGradient(
+        colors = listOf(base.copy(alpha = 0.7f), highlight, base.copy(alpha = 0.7f)),
+        start = Offset(translate, 0f),
+        end = Offset(translate + 260f, 120f),
+    )
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        repeat(count) {
+            BentoCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(52.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(brush),
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.55f)
+                                .height(15.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(brush),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.82f)
+                                .height(11.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(brush),
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .width(54.dp)
+                            .height(30.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(brush),
+                    )
+                }
+            }
         }
     }
 }
@@ -250,7 +341,7 @@ fun FloatingLiquidGlassDock(
             .padding(horizontal = 22.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Row(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(60.dp)
@@ -265,59 +356,87 @@ fun FloatingLiquidGlassDock(
                 .background(capsuleFill)
                 .border(0.75.dp, capsuleBorder, pillShape)
                 .padding(horizontal = 6.dp, vertical = 5.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
         ) {
-            items.forEach { item ->
-                val selected = item.route == selectedRoute
-                val iconTint by animateColorAsState(
-                    targetValue = if (selected) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f)
-                    },
-                    label = "glassIconTint",
-                )
-                val bubbleShape = RoundedCornerShape(26.dp)
+            val count = items.size.coerceAtLeast(1)
+            val slotWidth = maxWidth / count
+            val selectedIndex = items.indexOfFirst { it.route == selectedRoute }.coerceAtLeast(0)
+            val indicatorOffset by animateDpAsState(
+                targetValue = slotWidth * selectedIndex,
+                animationSpec = spring(dampingRatio = 0.76f, stiffness = 420f),
+                label = "dockBubbleOffset",
+            )
+            val bubbleShape = RoundedCornerShape(25.dp)
 
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(50.dp)
-                        .clip(bubbleShape)
-                        .then(
-                            if (selected) {
-                                Modifier
-                                    .shadow(
-                                        elevation = 8.dp,
-                                        shape = bubbleShape,
-                                        ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                                        spotColor = Color.Black.copy(alpha = 0.10f),
-                                    )
-                                    .background(bubbleFill)
-                                    .border(1.dp, bubbleBorder, bubbleShape)
-                            } else {
-                                Modifier
+            // Physics-gliding Liquid Glass active bubble
+            Box(
+                modifier = Modifier
+                    .offset(x = indicatorOffset)
+                    .width(slotWidth)
+                    .height(50.dp)
+                    .shadow(
+                        elevation = 6.dp,
+                        shape = bubbleShape,
+                        ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                        spotColor = Color.Black.copy(alpha = 0.08f),
+                    )
+                    .clip(bubbleShape)
+                    .background(bubbleFill)
+                    .border(0.75.dp, bubbleBorder, bubbleShape),
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                items.forEach { item ->
+                    val selected = item.route == selectedRoute
+                    val iconTint by animateColorAsState(
+                        targetValue = if (selected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.76f)
+                        },
+                        label = "glassIconTint",
+                    )
+                    val iconScale by animateFloatAsState(
+                        targetValue = if (selected) 1.08f else 1f,
+                        animationSpec = spring(dampingRatio = 0.65f, stiffness = 480f),
+                        label = "dockIconScale",
+                    )
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(50.dp)
+                            .clip(bubbleShape)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { onSelect(item.route) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier.graphicsLayer {
+                                scaleX = iconScale
+                                scaleY = iconScale
                             },
-                        )
-                        .clickable { onSelect(item.route) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box {
-                        Icon(
-                            imageVector = if (selected) item.selectedIcon else item.icon,
-                            contentDescription = item.label,
-                            tint = iconTint,
-                            modifier = Modifier.size(25.dp),
-                        )
-                        if (item.badgeCount > 0) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.secondary),
+                        ) {
+                            Icon(
+                                imageVector = if (selected) item.selectedIcon else item.icon,
+                                contentDescription = item.label,
+                                tint = iconTint,
+                                modifier = Modifier.size(24.dp),
                             )
+                            if (item.badgeCount > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.secondary),
+                                )
+                            }
                         }
                     }
                 }

@@ -196,7 +196,17 @@ class LCStoreViewModel(
     private val _detail = MutableStateFlow(DetailUiState())
     val detail: StateFlow<DetailUiState> = _detail.asStateFlow()
 
-    private val _settings = MutableStateFlow(SettingsUiState())
+    private val uiPrefs = context.getSharedPreferences("lcstore_ui_prefs", Context.MODE_PRIVATE)
+
+    private val _settings = MutableStateFlow(
+        SettingsUiState(
+            themeMode = runCatching {
+                ThemeMode.valueOf(uiPrefs.getString("theme_mode", ThemeMode.SYSTEM.name) ?: ThemeMode.SYSTEM.name)
+            }.getOrDefault(ThemeMode.SYSTEM),
+            amoledBlack = uiPrefs.getBoolean("amoled_black", false),
+            autoTranslateEnabled = uiPrefs.getBoolean("auto_translate", true),
+        ),
+    )
     val settings: StateFlow<SettingsUiState> = _settings.asStateFlow()
 
     private val _githubLogin = MutableStateFlow(GithubLoginUiState())
@@ -871,6 +881,17 @@ class LCStoreViewModel(
                 }
             }.onFailure { err ->
                 if (err is CancellationException) throw err
+                // Fallback to Xiaomi when opening an installed package directly if Wandoujia missed it
+                if (app.appId == 0L && app.packageName.isNotBlank() && app.source != AppSource.XIAOMI) {
+                    val fallback = runCatching {
+                        marketSource.appDetail(AppSource.XIAOMI, 0L, app.packageName, null)
+                    }.getOrNull()
+                    if (fallback != null) {
+                        _detail.update { it.copy(app = fallback.app, detail = fallback, isLoading = false, error = null) }
+                        if (_settings.value.autoTranslateEnabled) autoTranslateIfEnglish(fallback)
+                        return@launch
+                    }
+                }
                 _detail.update { it.copy(isLoading = false, error = err.message ?: "加载应用详情失败") }
             }
         }
@@ -1194,9 +1215,20 @@ class LCStoreViewModel(
         }
     }
 
-    fun setThemeMode(mode: ThemeMode) = _settings.update { it.copy(themeMode = mode) }
-    fun setAmoledBlack(enabled: Boolean) = _settings.update { it.copy(amoledBlack = enabled) }
-    fun setAutoTranslateEnabled(enabled: Boolean) = _settings.update { it.copy(autoTranslateEnabled = enabled) }
+    fun setThemeMode(mode: ThemeMode) {
+        uiPrefs.edit().putString("theme_mode", mode.name).apply()
+        _settings.update { it.copy(themeMode = mode) }
+    }
+
+    fun setAmoledBlack(enabled: Boolean) {
+        uiPrefs.edit().putBoolean("amoled_black", enabled).apply()
+        _settings.update { it.copy(amoledBlack = enabled) }
+    }
+
+    fun setAutoTranslateEnabled(enabled: Boolean) {
+        uiPrefs.edit().putBoolean("auto_translate", enabled).apply()
+        _settings.update { it.copy(autoTranslateEnabled = enabled) }
+    }
 
     fun setInstallerMode(mode: InstallerMode) {
         viewModelScope.launch {

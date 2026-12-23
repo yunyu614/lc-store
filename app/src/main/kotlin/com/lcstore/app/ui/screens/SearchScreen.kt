@@ -64,6 +64,7 @@ import com.lcstore.app.ui.components.AppIconCard
 import com.lcstore.app.ui.components.BentoCard
 import com.lcstore.app.ui.components.EditorialSectionHeader
 import com.lcstore.app.ui.components.FormatUtils
+import com.lcstore.app.ui.components.ShimmerAppListSkeleton
 import com.lcstore.app.ui.components.SourcePill
 import com.lcstore.app.ui.model.SourceCatalog
 import com.lcstore.app.ui.model.SourceGroup
@@ -249,23 +250,13 @@ fun SearchScreen(
         ) {
             if (state.isSearching) {
                 item {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 48.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            CircularProgressIndicator(strokeWidth = 3.dp)
-                            Text(
-                                text = "正在并行检索 ${state.selectedSources.size} 个应用源…",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = "正在并行检索 ${state.selectedSources.size} 个应用源…",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        ShimmerAppListSkeleton(count = 5)
                     }
                 }
             } else if (state.results.isNotEmpty()) {
