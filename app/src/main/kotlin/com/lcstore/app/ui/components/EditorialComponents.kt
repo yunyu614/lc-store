@@ -220,25 +220,25 @@ fun FloatingLiquidGlassDock(
     val isDark = MaterialTheme.colorScheme.background.red < 0.2f
     val capsuleBorder = Brush.verticalGradient(
         colors = if (isDark) {
-            listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.06f))
+            listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.05f))
         } else {
-            listOf(Color.White.copy(alpha = 0.96f), Color.Black.copy(alpha = 0.06f))
+            listOf(Color.White.copy(alpha = 0.90f), Color.White.copy(alpha = 0.35f))
         },
     )
     val capsuleFill = if (isDark) {
-        Color(0xFF1A1E2A).copy(alpha = 0.68f)
+        Color(0xFF141822).copy(alpha = 0.44f)
     } else {
-        Color.White.copy(alpha = 0.66f)
+        Color.White.copy(alpha = 0.38f)
     }
     val bubbleFill = if (isDark) {
-        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.20f), Color.White.copy(alpha = 0.09f)))
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.18f), Color.White.copy(alpha = 0.08f)))
     } else {
-        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.92f), Color(0xFFEAEFF8).copy(alpha = 0.72f)))
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.78f), Color(0xFFF0F4FC).copy(alpha = 0.52f)))
     }
     val bubbleBorder = if (isDark) {
-        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.34f), Color.White.copy(alpha = 0.08f)))
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.06f)))
     } else {
-        Brush.verticalGradient(listOf(Color.White, Color(0xFFD0DCF4).copy(alpha = 0.65f)))
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.95f), Color.White.copy(alpha = 0.35f)))
     }
     val hazeStyle = CupertinoMaterials.ultraThin()
     val pillShape = RoundedCornerShape(32.dp)
@@ -247,23 +247,23 @@ fun FloatingLiquidGlassDock(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(horizontal = 22.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(62.dp)
+                .height(60.dp)
                 .shadow(
-                    elevation = 20.dp,
+                    elevation = 10.dp,
                     shape = pillShape,
-                    ambientColor = Color.Black.copy(alpha = 0.10f),
-                    spotColor = Color.Black.copy(alpha = 0.14f),
+                    ambientColor = Color.Black.copy(alpha = 0.05f),
+                    spotColor = Color.Black.copy(alpha = 0.07f),
                 )
                 .clip(pillShape)
                 .hazeEffect(state = hazeState, style = hazeStyle)
                 .background(capsuleFill)
-                .border(1.dp, capsuleBorder, pillShape)
+                .border(0.75.dp, capsuleBorder, pillShape)
                 .padding(horizontal = 6.dp, vertical = 5.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,

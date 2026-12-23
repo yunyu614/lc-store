@@ -71,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import com.lcstore.app.BuildConfig
 import com.lcstore.app.R
 import com.lcstore.app.domain.model.download.DownloadState
+import com.lcstore.app.domain.model.installer.InstallerCandidate
 import com.lcstore.app.domain.model.installer.InstallerMode
 import com.lcstore.app.domain.repository.FavoriteApp
 import com.lcstore.app.domain.repository.ReleaseTokenState
@@ -86,6 +87,7 @@ import com.lcstore.app.ui.theme.ThemeMode
 private enum class MineSheet {
     NONE,
     INSTALLER,
+    THIRD_PARTY_PICKER,
     GITHUB,
     APPEARANCE,
     DOWNLOAD_PREFS,
@@ -97,6 +99,8 @@ fun MineScreen(
     mineState: MineUiState,
     settingsState: SettingsUiState,
     downloads: Map<String, DownloadState>,
+    savedPackagesCount: Int,
+    installerCandidates: List<InstallerCandidate>,
     favorites: List<FavoriteApp>,
     githubToken: ReleaseTokenState,
     githubLogin: GithubLoginUiState,
@@ -111,6 +115,8 @@ fun MineScreen(
     onSetAmoledBlack: (Boolean) -> Unit,
     onSetAutoTranslate: (Boolean) -> Unit,
     onSetInstallerMode: (InstallerMode) -> Unit,
+    onLoadInstallerCandidates: () -> Unit,
+    onSelectThirdPartyInstaller: (InstallerCandidate) -> Unit,
     onSetSaveToDownloads: (Boolean) -> Unit,
     onSetDeltaUpdate: (Boolean) -> Unit,
 ) {
@@ -122,7 +128,7 @@ fun MineScreen(
         InstallerMode.SHIZUKU -> "Shizuku"
         InstallerMode.DHIZUKU -> "Dhizuku"
         InstallerMode.ROOT -> "Root"
-        InstallerMode.THIRD_PARTY -> "第三方"
+        InstallerMode.THIRD_PARTY -> settingsState.thirdPartyInstallerLabel.ifBlank { "第三方" }
     }
     val themeLabel = when (settingsState.themeMode) {
         ThemeMode.SYSTEM -> "跟随系统"
@@ -219,7 +225,7 @@ fun MineScreen(
                     )
                     Box(Modifier.width(0.75.dp).height(28.dp).background(MaterialTheme.colorScheme.outlineVariant))
                     CompactStatAction(
-                        value = downloads.size.toString(),
+                        value = (downloads.size + savedPackagesCount).toString(),
                         label = "下载中心",
                         accent = CobaltIndigo,
                         modifier = Modifier.weight(1f),
@@ -253,8 +259,12 @@ fun MineScreen(
                     icon = Icons.Rounded.Download,
                     iconTint = CobaltIndigo,
                     title = "下载管理中心",
-                    subtitle = if (downloads.isNotEmpty()) "${downloads.size} 个活跃任务" else "查看下载队列与已存安装包",
-                    trailingValue = if (downloads.isNotEmpty()) "${downloads.size}" else "",
+                    subtitle = if (downloads.isNotEmpty() || savedPackagesCount > 0) {
+                        "${downloads.size} 进行中 · $savedPackagesCount 已保存包"
+                    } else {
+                        "查看下载队列、已存安装包与历史"
+                    },
+                    trailingValue = if (downloads.size + savedPackagesCount > 0) "${downloads.size + savedPackagesCount}" else "",
                     onClick = onOpenDownloads,
                 )
                 RowDivider()
@@ -383,8 +393,13 @@ fun MineScreen(
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(14.dp))
                                     .clickable {
-                                        onSetInstallerMode(mode)
-                                        activeSheet = MineSheet.NONE
+                                        if (mode == InstallerMode.THIRD_PARTY) {
+                                            onLoadInstallerCandidates()
+                                            activeSheet = MineSheet.THIRD_PARTY_PICKER
+                                        } else {
+                                            onSetInstallerMode(mode)
+                                            activeSheet = MineSheet.NONE
+                                        }
                                     }
                                     .padding(vertical = 10.dp, horizontal = 6.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -396,6 +411,49 @@ fun MineScreen(
                                 }
                                 if (settingsState.installerMode == mode) {
                                     Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.primary)
+                                } else if (mode == InstallerMode.THIRD_PARTY) {
+                                    Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+
+                    MineSheet.THIRD_PARTY_PICKER -> {
+                        Text("选择本机第三方安装器", style = MaterialTheme.typography.titleLarge)
+                        Text(
+                            text = "请选择用于接管安装 APK 的应用（共检测到 ${installerCandidates.size} 个）",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (installerCandidates.isEmpty()) {
+                            Text(
+                                text = "未检测到其他可处理 APK 的第三方安装器，请先安装如 InstallerX / MT 管理器等应用，或先授予读取应用列表权限。",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else {
+                            installerCandidates.forEach { cand ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .clickable {
+                                            onSelectThirdPartyInstaller(cand)
+                                            activeSheet = MineSheet.NONE
+                                        }
+                                        .padding(vertical = 10.dp, horizontal = 6.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(cand.label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(cand.packageName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    if (settingsState.installerMode == InstallerMode.THIRD_PARTY &&
+                                        settingsState.thirdPartyInstallerPackage == cand.packageName
+                                    ) {
+                                        Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.primary)
+                                    }
                                 }
                             }
                         }

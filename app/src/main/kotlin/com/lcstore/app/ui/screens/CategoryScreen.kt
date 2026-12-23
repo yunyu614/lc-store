@@ -107,11 +107,11 @@ fun CategoryScreen(
                     }
                 }
 
-                // Store Source Row
+                // Store Source Row (Android-focused: no Huawei/Harmony!)
                 val sources = if (state.category == AppCategory.GAMES) {
-                    listOf(AppSource.XIAOMI, AppSource.HUAWEI, AppSource.OPPO, AppSource.TAPTAP)
+                    listOf(AppSource.TAPTAP, AppSource.XIAOMI, AppSource.OPPO)
                 } else {
-                    listOf(AppSource.XIAOMI, AppSource.HUAWEI, AppSource.OPPO)
+                    listOf(AppSource.XIAOMI, AppSource.OPPO, AppSource.GOOGLE)
                 }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(sources) { src ->
@@ -208,7 +208,7 @@ fun CategoryScreen(
             item {
                 BentoCard(modifier = Modifier.fillMaxWidth()) {
                     Column(
-                        modifier = Modifier.padding(24.dp),
+                        modifier = Modifier.fillMaxWidth().padding(24.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {

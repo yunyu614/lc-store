@@ -93,6 +93,9 @@ fun LCStoreApp(
     val githubToken by viewModel.githubTokenState.collectAsStateWithLifecycle()
     val githubLogin by viewModel.githubLogin.collectAsStateWithLifecycle()
     val downloadStates by viewModel.downloadStates.collectAsStateWithLifecycle()
+    val savedPackages by viewModel.savedPackages.collectAsStateWithLifecycle()
+    val downloadHistory by viewModel.downloadHistory.collectAsStateWithLifecycle()
+    val installerCandidates by viewModel.installerCandidates.collectAsStateWithLifecycle()
     val favorites by viewModel.favorites.collectAsStateWithLifecycle()
     val toastMessage by viewModel.toastMessage.collectAsStateWithLifecycle()
     val repoPendingAction by viewModel.pendingUserAction.collectAsStateWithLifecycle()
@@ -209,10 +212,16 @@ fun LCStoreApp(
 
                         OverlayPage.DOWNLOADS -> DownloadsSubScreen(
                             downloads = downloadStates,
+                            savedPackages = savedPackages,
+                            downloadHistory = downloadHistory,
                             onBack = ::popOverlay,
+                            onRefreshSaved = viewModel::refreshSavedPackages,
                             onInstallDownloaded = viewModel::installDownloaded,
                             onCancelDownload = viewModel::cancelDownload,
                             onClearDownload = viewModel::clearDownload,
+                            onInstallSaved = viewModel::installSavedPackage,
+                            onDeleteSaved = viewModel::deleteSavedPackage,
+                            onClearHistory = viewModel::clearDownloadHistory,
                         )
 
                         OverlayPage.VAULT -> VaultSubScreen(
@@ -302,12 +311,23 @@ fun LCStoreApp(
                                         mineState = mineState,
                                         settingsState = settingsState,
                                         downloads = downloadStates,
+                                        savedPackagesCount = savedPackages.size,
+                                        installerCandidates = installerCandidates,
                                         favorites = favorites,
                                         githubToken = githubToken,
                                         githubLogin = githubLogin,
-                                        onOpenUpdates = { overlayStack.add(OverlayPage.UPDATES) },
-                                        onOpenDownloads = { overlayStack.add(OverlayPage.DOWNLOADS) },
-                                        onOpenVault = { overlayStack.add(OverlayPage.VAULT) },
+                                        onOpenUpdates = {
+                                            viewModel.loadInstalledApps()
+                                            overlayStack.add(OverlayPage.UPDATES)
+                                        },
+                                        onOpenDownloads = {
+                                            viewModel.refreshSavedPackages()
+                                            overlayStack.add(OverlayPage.DOWNLOADS)
+                                        },
+                                        onOpenVault = {
+                                            viewModel.loadInstalledApps()
+                                            overlayStack.add(OverlayPage.VAULT)
+                                        },
                                         onOpenAbout = { overlayStack.add(OverlayPage.ABOUT) },
                                         onStartGithubLogin = viewModel::startGithubDeviceLogin,
                                         onCancelGithubLogin = viewModel::cancelGithubDeviceLogin,
@@ -316,6 +336,8 @@ fun LCStoreApp(
                                         onSetAmoledBlack = viewModel::setAmoledBlack,
                                         onSetAutoTranslate = viewModel::setAutoTranslateEnabled,
                                         onSetInstallerMode = viewModel::setInstallerMode,
+                                        onLoadInstallerCandidates = viewModel::loadInstallerCandidates,
+                                        onSelectThirdPartyInstaller = viewModel::selectThirdPartyInstaller,
                                         onSetSaveToDownloads = viewModel::setSaveToDownloads,
                                         onSetDeltaUpdate = viewModel::setDeltaUpdateEnabled,
                                     )

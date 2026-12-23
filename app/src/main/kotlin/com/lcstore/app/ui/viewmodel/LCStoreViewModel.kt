@@ -7,7 +7,9 @@ import androidx.lifecycle.viewModelScope
 import com.lcstore.app.domain.model.download.DownloadState
 import com.lcstore.app.domain.model.install.InstallUserAction
 import com.lcstore.app.domain.model.installed.InstalledPackage
+import com.lcstore.app.domain.model.installer.InstallerCandidate
 import com.lcstore.app.domain.model.installer.InstallerMode
+import com.lcstore.app.domain.model.installer.SavedPackage
 import com.lcstore.app.domain.model.market.AppCategory
 import com.lcstore.app.domain.model.market.AppComment
 import com.lcstore.app.domain.model.market.AppDetail
@@ -20,19 +22,23 @@ import com.lcstore.app.domain.model.market.GithubRelease
 import com.lcstore.app.domain.model.market.HistoricalVersion
 import com.lcstore.app.domain.model.market.MarketAppInfo
 import com.lcstore.app.domain.model.today.TodayFeaturedItem
+import com.lcstore.app.domain.model.update.UpdateHistoryEntry
 import com.lcstore.app.domain.repository.DeviceLoginStart
 import com.lcstore.app.domain.repository.DownloadRepository
 import com.lcstore.app.domain.repository.FavoriteApp
 import com.lcstore.app.domain.repository.FavoritesRepository
 import com.lcstore.app.domain.repository.GithubRepository
 import com.lcstore.app.domain.repository.InstalledPackagesRepository
+import com.lcstore.app.domain.repository.InstallerDiscoveryRepository
 import com.lcstore.app.domain.repository.InstallerPreferencesRepository
 import com.lcstore.app.domain.repository.MarketSourceRepository
 import com.lcstore.app.domain.repository.ReleaseTokenRepository
 import com.lcstore.app.domain.repository.ReleaseTokenState
+import com.lcstore.app.domain.repository.SavedPackageRepository
 import com.lcstore.app.domain.repository.SearchHistoryRepository
 import com.lcstore.app.domain.repository.TranslationRepository
 import com.lcstore.app.domain.repository.TranslationSettings
+import com.lcstore.app.domain.repository.UpdateHistoryRepository
 import com.lcstore.app.install.InstallerCheckResult
 import com.lcstore.app.install.InstallerPermissionChecker
 import com.lcstore.app.ui.model.SourceCatalog
@@ -150,6 +156,8 @@ data class SettingsUiState(
     val amoledBlack: Boolean = false,
     val autoTranslateEnabled: Boolean = true,
     val installerMode: InstallerMode = InstallerMode.STANDARD,
+    val thirdPartyInstallerPackage: String = "",
+    val thirdPartyInstallerLabel: String = "",
     val saveToDownloads: Boolean = false,
     val deltaUpdateEnabled: Boolean = true,
 )
@@ -160,6 +168,9 @@ class LCStoreViewModel(
     private val githubRepo: GithubRepository,
     private val releaseTokenRepo: ReleaseTokenRepository,
     private val downloads: DownloadRepository,
+    private val savedPackageRepo: SavedPackageRepository,
+    private val updateHistoryRepo: UpdateHistoryRepository,
+    private val installerDiscoveryRepo: InstallerDiscoveryRepository,
     private val favoritesRepo: FavoritesRepository,
     private val installedRepo: InstalledPackagesRepository,
     private val searchHistoryRepo: SearchHistoryRepository,
@@ -197,7 +208,14 @@ class LCStoreViewModel(
     private val _toastMessage = MutableStateFlow<String?>(null)
     val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
 
+    private val _savedPackages = MutableStateFlow<List<SavedPackage>>(emptyList())
+    val savedPackages: StateFlow<List<SavedPackage>> = _savedPackages.asStateFlow()
+
+    private val _installerCandidates = MutableStateFlow<List<InstallerCandidate>>(emptyList())
+    val installerCandidates: StateFlow<List<InstallerCandidate>> = _installerCandidates.asStateFlow()
+
     val downloadStates: StateFlow<Map<String, DownloadState>> = downloads.states
+    val downloadHistory: StateFlow<List<UpdateHistoryEntry>> = updateHistoryRepo.entries
     val pendingUserAction: StateFlow<InstallUserAction?> = downloads.pendingUserAction
     val githubTokenState: StateFlow<ReleaseTokenState> = releaseTokenRepo.state
 
@@ -220,6 +238,68 @@ class LCStoreViewModel(
         loadInstalledApps()
         loadCachedUpdates()
         refreshGithubQuota()
+        refreshSavedPackages()
+        loadInstallerCandidates()
+    }
+
+    fun refreshSavedPackages() {
+        viewModelScope.launch {
+            runCatching { savedPackageRepo.list() }
+                .onSuccess { _savedPackages.value = it }
+        }
+    }
+
+    fun installSavedPackage(id: String) {
+        viewModelScope.launch {
+            if (!verifyCurrentInstallerReady()) return@launch
+            runCatching { savedPackageRepo.install(id) }
+                .onFailure { showToast("拉起安装失败：${it.message ?: "请重试"}") }
+        }
+    }
+
+    fun deleteSavedPackage(id: String) {
+        viewModelScope.launch {
+            runCatching { savedPackageRepo.delete(id) }
+            refreshSavedPackages()
+        }
+    }
+
+    fun clearDownloadHistory() {
+        viewModelScope.launch {
+            runCatching { updateHistoryRepo.clear() }
+            showToast("已清空下载与安装记录")
+        }
+    }
+
+    fun loadInstallerCandidates() {
+        viewModelScope.launch {
+            runCatching { installerDiscoveryRepo.listCandidates() }
+                .onSuccess { list ->
+                    _installerCandidates.value = list
+                    val pkg = _settings.value.thirdPartyInstallerPackage
+                    val matched = list.firstOrNull { it.packageName == pkg }
+                    if (matched != null) {
+                        _settings.update { it.copy(thirdPartyInstallerLabel = matched.label) }
+                    }
+                }
+        }
+    }
+
+    fun selectThirdPartyInstaller(candidate: InstallerCandidate) {
+        viewModelScope.launch {
+            runCatching {
+                installerPrefs.setThirdPartyInstallerPackage(candidate.packageName)
+                installerPrefs.setMode(InstallerMode.THIRD_PARTY)
+            }
+            _settings.update {
+                it.copy(
+                    installerMode = InstallerMode.THIRD_PARTY,
+                    thirdPartyInstallerPackage = candidate.packageName,
+                    thirdPartyInstallerLabel = candidate.label,
+                )
+            }
+            showToast("已切换第三方安装器：${candidate.label}")
+        }
     }
 
     fun consumeToast() {
@@ -281,10 +361,10 @@ class LCStoreViewModel(
     }
 
     fun selectCategoryType(category: AppCategory) {
-        val src = if (category == AppCategory.APPS && _category.value.source == AppSource.TAPTAP) {
-            AppSource.XIAOMI
-        } else {
-            _category.value.source
+        val src = when {
+            category == AppCategory.GAMES -> AppSource.TAPTAP
+            _category.value.source == AppSource.TAPTAP -> AppSource.XIAOMI
+            else -> _category.value.source
         }
         _category.update {
             it.copy(
@@ -335,7 +415,7 @@ class LCStoreViewModel(
                         val page = marketSource.browseCategory(AppSource.HUAWEI, st.category, null, page = 0)
                         _category.update { it.copy(apps = page.items, hasMore = page.hasMore, isLoading = false) }
                     }
-                    AppSource.OPPO, AppSource.TAPTAP -> {
+                    AppSource.OPPO, AppSource.TAPTAP, AppSource.GOOGLE -> {
                         var options = st.dynamicOptions
                         if (options.isEmpty()) {
                             options = marketSource.categoryOptions(st.source, st.category)
@@ -1100,10 +1180,16 @@ class LCStoreViewModel(
     private fun loadSettings() {
         viewModelScope.launch {
             val mode = runCatching { installerPrefs.mode() }.getOrDefault(InstallerMode.STANDARD)
+            val thirdPkg = runCatching { installerPrefs.thirdPartyInstallerPackage() }.getOrDefault("")
             val save = runCatching { installerPrefs.saveToDownloads() }.getOrDefault(false)
             val delta = runCatching { installerPrefs.deltaUpdateEnabled() }.getOrDefault(true)
             _settings.update {
-                it.copy(installerMode = mode, saveToDownloads = save, deltaUpdateEnabled = delta)
+                it.copy(
+                    installerMode = mode,
+                    thirdPartyInstallerPackage = thirdPkg,
+                    saveToDownloads = save,
+                    deltaUpdateEnabled = delta,
+                )
             }
         }
     }

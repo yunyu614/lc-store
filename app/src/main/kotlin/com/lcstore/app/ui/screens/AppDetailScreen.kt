@@ -491,7 +491,7 @@ fun AppDetailScreen(
                     item {
                         BentoCard(modifier = Modifier.fillMaxWidth()) {
                             Column(
-                                modifier = Modifier.padding(24.dp),
+                                modifier = Modifier.fillMaxWidth().padding(24.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
@@ -550,7 +550,7 @@ fun AppDetailScreen(
                     item {
                         BentoCard(modifier = Modifier.fillMaxWidth()) {
                             Column(
-                                modifier = Modifier.padding(24.dp),
+                                modifier = Modifier.fillMaxWidth().padding(24.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
                                 Text("暂无用户评价", style = MaterialTheme.typography.titleMedium)
