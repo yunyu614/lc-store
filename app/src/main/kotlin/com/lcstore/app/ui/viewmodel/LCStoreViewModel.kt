@@ -103,9 +103,10 @@ data class OpenSourceUiState(
 )
 
 data class MineUiState(
-    val updateSources: Set<AppSource> = setOf(AppSource.XIAOMI, AppSource.WANDOUJIA, AppSource.FDROID, AppSource.LSPOSED),
+    val updateSources: Set<AppSource> = setOf(AppSource.XIAOMI, AppSource.WANDOUJIA),
     val updates: List<MarketAppInfo> = emptyList(),
     val isCheckingUpdates: Boolean = false,
+    val checkingLabel: String = "",
     val updateError: String? = null,
     val installedApps: List<InstalledPackage> = emptyList(),
     val isLoadingInstalled: Boolean = false,
@@ -704,32 +705,48 @@ class LCStoreViewModel(
     fun checkUpdates() {
         updateJob?.cancel()
         updateJob = viewModelScope.launch {
-            _mine.update { it.copy(isCheckingUpdates = true, updateError = null) }
+            val sources = _mine.value.updateSources.toList()
+            _mine.update {
+                it.copy(
+                    isCheckingUpdates = true,
+                    checkingLabel = "正在并行检查 ${sources.size} 个应用源…",
+                    updateError = null,
+                )
+            }
             val merged = linkedMapOf<String, MarketAppInfo>()
-            var firstError: String? = null
-            for (source in _mine.value.updateSources.toList()) {
-                runCatching {
-                    marketSource.checkUpdatesFlow(source).collect { batch ->
-                        for (item in batch) {
-                            val existing = merged[item.packageName]
-                            if (existing == null || item.versionCode > existing.versionCode) {
-                                merged[item.packageName] = item
+            val errors = mutableListOf<String>()
+            coroutineScope {
+                sources.map { source ->
+                    async {
+                        runCatching {
+                            marketSource.checkUpdatesFlow(source).collect { batch ->
+                                synchronized(merged) {
+                                    for (item in batch) {
+                                        val existing = merged[item.packageName]
+                                        if (existing == null || item.versionCode > existing.versionCode) {
+                                            merged[item.packageName] = item
+                                        }
+                                    }
+                                    _mine.update { it.copy(updates = merged.values.toList()) }
+                                }
+                            }
+                        }.onFailure { err ->
+                            if (err is CancellationException) throw err
+                            synchronized(errors) {
+                                errors.add("${SourceCatalog.metaOf(source).shortTitle}: ${err.message ?: "失败"}")
                             }
                         }
-                        _mine.update { it.copy(updates = merged.values.toList()) }
                     }
-                }.onFailure { err ->
-                    if (err is CancellationException) throw err
-                    if (firstError == null) firstError = err.message
-                }
+                }.awaitAll()
             }
             _mine.update {
                 it.copy(
                     isCheckingUpdates = false,
-                    updateError = if (merged.isEmpty()) firstError else null,
+                    checkingLabel = "",
+                    updateError = if (merged.isEmpty() && errors.isNotEmpty()) errors.first() else null,
                 )
             }
-            if (merged.isEmpty() && firstError == null) showToast("所有应用均已是最新版本")
+            if (merged.isEmpty() && errors.isEmpty()) showToast("所有应用均已是最新版本")
         }
     }
 
@@ -758,14 +775,15 @@ class LCStoreViewModel(
             isFavorite = favorites.value.any { it.packageName == app.packageName && it.source == app.source },
         )
         detailJob = viewModelScope.launch {
+            val externalQuery = app.openLink.takeIf { it.isNotBlank() }
             runCatching {
-                marketSource.cachedAppDetail(app.source, app.appId, app.packageName)
+                marketSource.cachedAppDetail(app.source, app.appId, app.packageName, externalQuery)
             }.getOrNull()?.let { cached ->
-                _detail.update { it.copy(detail = cached) }
+                _detail.update { it.copy(app = cached.app, detail = cached) }
             }
 
             runCatching {
-                marketSource.appDetail(app.source, app.appId, app.packageName)
+                marketSource.appDetail(app.source, app.appId, app.packageName, externalQuery)
             }.onSuccess { detail ->
                 _detail.update { it.copy(app = detail.app, detail = detail, isLoading = false, error = null) }
                 if (_settings.value.autoTranslateEnabled) {

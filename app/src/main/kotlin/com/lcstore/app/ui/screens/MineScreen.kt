@@ -1,0 +1,634 @@
+package com.lcstore.app.ui.screens
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.InstallMobile
+import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.SystemUpdateAlt
+import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.lcstore.app.BuildConfig
+import com.lcstore.app.R
+import com.lcstore.app.domain.model.download.DownloadState
+import com.lcstore.app.domain.model.installer.InstallerMode
+import com.lcstore.app.domain.repository.FavoriteApp
+import com.lcstore.app.domain.repository.ReleaseTokenState
+import com.lcstore.app.ui.components.BentoCard
+import com.lcstore.app.ui.theme.CobaltIndigo
+import com.lcstore.app.ui.theme.EditorialCoral
+import com.lcstore.app.ui.theme.EmeraldMint
+import com.lcstore.app.ui.viewmodel.GithubLoginUiState
+import com.lcstore.app.ui.viewmodel.MineUiState
+import com.lcstore.app.ui.viewmodel.SettingsUiState
+import com.lcstore.app.ui.theme.ThemeMode
+
+private enum class MineSheet {
+    NONE,
+    INSTALLER,
+    GITHUB,
+    APPEARANCE,
+    DOWNLOAD_PREFS,
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MineScreen(
+    mineState: MineUiState,
+    settingsState: SettingsUiState,
+    downloads: Map<String, DownloadState>,
+    favorites: List<FavoriteApp>,
+    githubToken: ReleaseTokenState,
+    githubLogin: GithubLoginUiState,
+    onOpenUpdates: () -> Unit,
+    onOpenDownloads: () -> Unit,
+    onOpenVault: () -> Unit,
+    onOpenAbout: () -> Unit,
+    onStartGithubLogin: () -> Unit,
+    onCancelGithubLogin: () -> Unit,
+    onLogoutGithub: () -> Unit,
+    onSetThemeMode: (ThemeMode) -> Unit,
+    onSetAmoledBlack: (Boolean) -> Unit,
+    onSetAutoTranslate: (Boolean) -> Unit,
+    onSetInstallerMode: (InstallerMode) -> Unit,
+    onSetSaveToDownloads: (Boolean) -> Unit,
+    onSetDeltaUpdate: (Boolean) -> Unit,
+) {
+    val context = LocalContext.current
+    var activeSheet by remember { mutableStateOf(MineSheet.NONE) }
+
+    val installerLabel = when (settingsState.installerMode) {
+        InstallerMode.STANDARD -> "系统标准"
+        InstallerMode.SHIZUKU -> "Shizuku"
+        InstallerMode.DHIZUKU -> "Dhizuku"
+        InstallerMode.ROOT -> "Root"
+        InstallerMode.THIRD_PARTY -> "第三方"
+    }
+    val themeLabel = when (settingsState.themeMode) {
+        ThemeMode.SYSTEM -> "跟随系统"
+        ThemeMode.LIGHT -> "浅色"
+        ThemeMode.DARK -> if (settingsState.amoledBlack) "纯黑" else "深色"
+    }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .statusBarsPadding(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 104.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        // 1. Sleek Top Identity Pill Bar (Screenshot 1 inspired compact masthead)
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_launcher_art),
+                        contentDescription = "LC Store",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(14.dp)),
+                    )
+                    Column {
+                        Text(
+                            text = "我的",
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                        )
+                        Text(
+                            text = if (githubToken.loggedIn) "@${githubToken.login} · 在线" else "LC Store · v${BuildConfig.VERSION_NAME}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (githubToken.loggedIn) EmeraldMint else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                // Compact GitHub status capsule
+                Surface(
+                    onClick = { activeSheet = MineSheet.GITHUB },
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(if (githubToken.loggedIn) EmeraldMint else MaterialTheme.colorScheme.outline),
+                        )
+                        Text(
+                            text = if (githubToken.loggedIn) "GitHub 已连" else "登录 GitHub",
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+            }
+        }
+
+        // 2. Compact 3-Column Asset Card (Updates / Downloads / Vault)
+        item {
+            BentoCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 24.dp) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 16.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CompactStatAction(
+                        value = mineState.updates.size.toString(),
+                        label = "应用更新",
+                        accent = EditorialCoral,
+                        modifier = Modifier.weight(1f),
+                        onClick = onOpenUpdates,
+                    )
+                    Box(Modifier.width(0.75.dp).height(28.dp).background(MaterialTheme.colorScheme.outlineVariant))
+                    CompactStatAction(
+                        value = downloads.size.toString(),
+                        label = "下载中心",
+                        accent = CobaltIndigo,
+                        modifier = Modifier.weight(1f),
+                        onClick = onOpenDownloads,
+                    )
+                    Box(Modifier.width(0.75.dp).height(28.dp).background(MaterialTheme.colorScheme.outlineVariant))
+                    CompactStatAction(
+                        value = favorites.size.toString(),
+                        label = "收藏与已装",
+                        accent = EmeraldMint,
+                        modifier = Modifier.weight(1f),
+                        onClick = onOpenVault,
+                    )
+                }
+            }
+        }
+
+        // 3. Group 1: Core App Management Entries (Compact Single Rows!)
+        item {
+            BentoCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 24.dp) {
+                CompactRowItem(
+                    icon = Icons.Rounded.SystemUpdateAlt,
+                    iconTint = EditorialCoral,
+                    title = "聚合应用更新",
+                    subtitle = if (mineState.updates.isNotEmpty()) "${mineState.updates.size} 款可升级" else "检查多源与 LSPosed 新版",
+                    trailingValue = if (mineState.updates.isNotEmpty()) "${mineState.updates.size}" else "",
+                    onClick = onOpenUpdates,
+                )
+                RowDivider()
+                CompactRowItem(
+                    icon = Icons.Rounded.Download,
+                    iconTint = CobaltIndigo,
+                    title = "下载管理中心",
+                    subtitle = if (downloads.isNotEmpty()) "${downloads.size} 个活跃任务" else "查看下载队列与已存安装包",
+                    trailingValue = if (downloads.isNotEmpty()) "${downloads.size}" else "",
+                    onClick = onOpenDownloads,
+                )
+                RowDivider()
+                CompactRowItem(
+                    icon = Icons.Rounded.Bookmark,
+                    iconTint = EmeraldMint,
+                    title = "收藏夹与已安装",
+                    subtitle = "书签应用及本机应用历史版本",
+                    trailingValue = "${mineState.installedApps.size}",
+                    onClick = onOpenVault,
+                )
+            }
+        }
+
+        // 4. Group 2: Compact Preferences (All Details Neatly Tucked in BottomSheets!)
+        item {
+            BentoCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 24.dp) {
+                CompactRowItem(
+                    icon = Icons.Rounded.InstallMobile,
+                    iconTint = Color(0xFF6366F1),
+                    title = "安装器引擎",
+                    subtitle = "切换时自动校验系统/Shizuku/Root 权限",
+                    trailingValue = installerLabel,
+                    onClick = { activeSheet = MineSheet.INSTALLER },
+                )
+                RowDivider()
+                CompactRowItem(
+                    icon = Icons.Rounded.Code,
+                    iconTint = Color(0xFF0EA5E9),
+                    title = "GitHub 账号授权",
+                    subtitle = if (githubToken.loggedIn) "@${githubToken.login}" else "登录后限额提升至 5000次/小时",
+                    trailingValue = githubLogin.quota?.let { "${it.first}/${it.second}" } ?: if (githubToken.loggedIn) "已登录" else "未登录",
+                    onClick = { activeSheet = MineSheet.GITHUB },
+                )
+                RowDivider()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFFF59E0B).copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Rounded.Translate, null, tint = Color(0xFFF59E0B), modifier = Modifier.size(18.dp))
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("自动翻译英文介绍", style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+                        Text("英文应用简介与日志自动转中文", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    }
+                    Switch(checked = settingsState.autoTranslateEnabled, onCheckedChange = onSetAutoTranslate)
+                }
+                RowDivider()
+                CompactRowItem(
+                    icon = Icons.Rounded.Palette,
+                    iconTint = Color(0xFFEC4899),
+                    title = "外观与主题",
+                    subtitle = "浅色、深色与 AMOLED 纯黑",
+                    trailingValue = themeLabel,
+                    onClick = { activeSheet = MineSheet.APPEARANCE },
+                )
+                RowDivider()
+                CompactRowItem(
+                    icon = Icons.Rounded.Tune,
+                    iconTint = Color(0xFF14B8A6),
+                    title = "下载与增量策略",
+                    subtitle = "差分增量合成与安装包保留",
+                    trailingValue = if (settingsState.deltaUpdateEnabled) "增量开" else "全量",
+                    onClick = { activeSheet = MineSheet.DOWNLOAD_PREFS },
+                )
+            }
+        }
+
+        // 5. Group 3: About & Legal
+        item {
+            BentoCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 24.dp) {
+                CompactRowItem(
+                    icon = Icons.Rounded.Info,
+                    iconTint = MaterialTheme.colorScheme.primary,
+                    title = "关于 LC Store",
+                    subtitle = "作者、免责声明与 GitHub 开源仓库",
+                    trailingValue = "v${BuildConfig.VERSION_NAME}",
+                    onClick = onOpenAbout,
+                )
+            }
+        }
+    }
+
+    // ─── CLEAN MODAL BOTTOM SHEETS ─────────────────────────────────────────────
+
+    if (activeSheet != MineSheet.NONE) {
+        ModalBottomSheet(
+            onDismissRequest = { activeSheet = MineSheet.NONE },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 22.dp, end = 22.dp, bottom = 34.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                when (activeSheet) {
+                    MineSheet.INSTALLER -> {
+                        Text("选择安装器引擎", style = MaterialTheme.typography.titleLarge)
+                        Text(
+                            text = "切换时将实时校验对应权限与后台服务状态",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        val options = listOf(
+                            InstallerMode.STANDARD to ("系统标准安装" to "检测「安装未知应用」权限"),
+                            InstallerMode.SHIZUKU to ("Shizuku 静默安装" to "检测 Shizuku 服务并拉起授权"),
+                            InstallerMode.DHIZUKU to ("Dhizuku 静默安装" to "检测 Dhizuku 设备所有者环境"),
+                            InstallerMode.ROOT to ("Root 特权静默安装" to "实时验证 su 权限"),
+                            InstallerMode.THIRD_PARTY to ("第三方安装器" to "导出后交由外部安装器"),
+                        )
+                        options.forEach { (mode, info) ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable {
+                                        onSetInstallerMode(mode)
+                                        activeSheet = MineSheet.NONE
+                                    }
+                                    .padding(vertical = 10.dp, horizontal = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(info.first, style = MaterialTheme.typography.bodyLarge)
+                                    Text(info.second, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                if (settingsState.installerMode == mode) {
+                                    Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.primary)
+                                }
+                            }
+                        }
+                    }
+
+                    MineSheet.GITHUB -> {
+                        Text("GitHub 账号授权", style = MaterialTheme.typography.titleLarge)
+                        if (githubToken.loggedIn) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "已登录 @${githubToken.login.ifBlank { "GitHub" }}",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = githubLogin.quota?.let { "当前 API 剩余额度：${it.first} / ${it.second}" }
+                                            ?: "API 限额已提升至 5000 次/小时",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        onLogoutGithub()
+                                        activeSheet = MineSheet.NONE
+                                    },
+                                    shape = RoundedCornerShape(999.dp),
+                                ) {
+                                    Text("退出登录", maxLines = 1, softWrap = false)
+                                }
+                            }
+                        } else if (githubLogin.deviceStart != null) {
+                            val start = githubLogin.deviceStart
+                            Text(
+                                text = "复制下方 8 位设备码并在浏览器完成授权（已等待 ${githubLogin.waitingSeconds}s）：",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = start.userCode,
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(16.dp),
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                                Button(
+                                    onClick = {
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                        cm?.setPrimaryClip(ClipData.newPlainText("GitHub Code", start.userCode))
+                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(start.verifyUrl)).apply {
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        }
+                                        runCatching { context.startActivity(intent) }
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Icon(Icons.Rounded.OpenInNew, null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("复制并去授权", maxLines = 1, softWrap = false)
+                                }
+                                OutlinedButton(onClick = onCancelGithubLogin, shape = RoundedCornerShape(14.dp)) {
+                                    Text("取消", maxLines = 1, softWrap = false)
+                                }
+                            }
+                        } else {
+                            Text(
+                                text = githubLogin.error ?: "登录 GitHub 后可将 API 限额从 60 次/小时提升至 5000 次/小时，畅享开源榜单与全部历史 Release。",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (githubLogin.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Button(
+                                onClick = onStartGithubLogin,
+                                enabled = !githubLogin.isStarting,
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                if (githubLogin.isStarting) {
+                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
+                                    Spacer(Modifier.width(8.dp))
+                                }
+                                Text(if (githubLogin.isStarting) "获取设备码中…" else "使用 GitHub 设备码登录", maxLines = 1)
+                            }
+                        }
+                    }
+
+                    MineSheet.APPEARANCE -> {
+                        Text("外观与主题", style = MaterialTheme.typography.titleLarge)
+                        val modes = listOf(ThemeMode.SYSTEM to "跟随系统", ThemeMode.LIGHT to "浅色", ThemeMode.DARK to "深色")
+                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                            modes.forEachIndexed { i, (mode, label) ->
+                                SegmentedButton(
+                                    selected = settingsState.themeMode == mode,
+                                    onClick = { onSetThemeMode(mode) },
+                                    shape = SegmentedButtonDefaults.itemShape(i, modes.size),
+                                ) {
+                                    Text(label, style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("AMOLED 纯黑背景", style = MaterialTheme.typography.bodyLarge)
+                                Text("深色模式下启用纯黑画布", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Switch(checked = settingsState.amoledBlack, onCheckedChange = onSetAmoledBlack)
+                        }
+                    }
+
+                    MineSheet.DOWNLOAD_PREFS -> {
+                        Text("下载与增量策略", style = MaterialTheme.typography.titleLarge)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("本地差分增量合成", style = MaterialTheme.typography.bodyLarge)
+                                Text("可用时仅下载补丁包并在本机合成完整 APK", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Switch(checked = settingsState.deltaUpdateEnabled, onCheckedChange = onSetDeltaUpdate)
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("保留 APK 到系统下载目录", style = MaterialTheme.typography.bodyLarge)
+                                Text("安装完成后在 Download 目录保留副本", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Switch(checked = settingsState.saveToDownloads, onCheckedChange = onSetSaveToDownloads)
+                        }
+                    }
+
+                    MineSheet.NONE -> Unit
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactStatAction(
+    value: String,
+    label: String,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(value, style = MaterialTheme.typography.headlineSmall, color = accent, fontWeight = FontWeight.ExtraBold)
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun CompactRowItem(
+    icon: ImageVector,
+    iconTint: Color,
+    title: String,
+    subtitle: String,
+    trailingValue: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(iconTint.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(18.dp))
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (trailingValue.isNotBlank()) {
+            Text(
+                text = trailingValue,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+        Icon(
+            imageVector = Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+            modifier = Modifier.size(18.dp),
+        )
+    }
+}
+
+@Composable
+private fun RowDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(start = 62.dp, end = 16.dp),
+        thickness = 0.5.dp,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+    )
+}

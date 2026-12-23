@@ -204,6 +204,7 @@ data class NavTabItem(
     val route: String,
     val label: String,
     val icon: ImageVector,
+    val selectedIcon: ImageVector = icon,
     val badgeCount: Int = 0,
 )
 
@@ -217,80 +218,97 @@ fun FloatingLiquidGlassDock(
     modifier: Modifier = Modifier,
 ) {
     val isDark = MaterialTheme.colorScheme.background.red < 0.2f
-    val glassBorder = Brush.verticalGradient(
+    val capsuleBorder = Brush.verticalGradient(
         colors = if (isDark) {
-            listOf(Color.White.copy(alpha = 0.20f), Color.White.copy(alpha = 0.05f))
+            listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.06f))
         } else {
-            listOf(Color.White.copy(alpha = 0.95f), Color.Black.copy(alpha = 0.07f))
+            listOf(Color.White.copy(alpha = 0.96f), Color.Black.copy(alpha = 0.06f))
         },
     )
-    val glassFallback = if (isDark) {
-        Color(0xFF191D28).copy(alpha = 0.72f)
+    val capsuleFill = if (isDark) {
+        Color(0xFF1A1E2A).copy(alpha = 0.68f)
     } else {
-        Color.White.copy(alpha = 0.72f)
+        Color.White.copy(alpha = 0.66f)
     }
-    val hazeStyle = CupertinoMaterials.thin()
-    val pillShape = RoundedCornerShape(30.dp)
+    val bubbleFill = if (isDark) {
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.20f), Color.White.copy(alpha = 0.09f)))
+    } else {
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.92f), Color(0xFFEAEFF8).copy(alpha = 0.72f)))
+    }
+    val bubbleBorder = if (isDark) {
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.34f), Color.White.copy(alpha = 0.08f)))
+    } else {
+        Brush.verticalGradient(listOf(Color.White, Color(0xFFD0DCF4).copy(alpha = 0.65f)))
+    }
+    val hazeStyle = CupertinoMaterials.ultraThin()
+    val pillShape = RoundedCornerShape(32.dp)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 20.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .height(62.dp)
                 .shadow(
-                    elevation = 18.dp,
+                    elevation = 20.dp,
                     shape = pillShape,
-                    ambientColor = Color.Black.copy(alpha = 0.11f),
-                    spotColor = Color.Black.copy(alpha = 0.13f),
+                    ambientColor = Color.Black.copy(alpha = 0.10f),
+                    spotColor = Color.Black.copy(alpha = 0.14f),
                 )
                 .clip(pillShape)
                 .hazeEffect(state = hazeState, style = hazeStyle)
-                .background(glassFallback)
-                .border(1.dp, glassBorder, pillShape)
+                .background(capsuleFill)
+                .border(1.dp, capsuleBorder, pillShape)
                 .padding(horizontal = 6.dp, vertical = 5.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             items.forEach { item ->
                 val selected = item.route == selectedRoute
-                val activeBg by animateColorAsState(
-                    targetValue = if (selected) {
-                        MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.12f)
-                    } else {
-                        Color.Transparent
-                    },
-                    label = "glassTabBg",
-                )
-                val tint by animateColorAsState(
+                val iconTint by animateColorAsState(
                     targetValue = if (selected) {
                         MaterialTheme.colorScheme.primary
                     } else {
-                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.68f)
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f)
                     },
-                    label = "glassTabTint",
+                    label = "glassIconTint",
                 )
+                val bubbleShape = RoundedCornerShape(26.dp)
 
-                Column(
+                Box(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(activeBg)
-                        .clickable { onSelect(item.route) }
-                        .padding(vertical = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                        .height(50.dp)
+                        .clip(bubbleShape)
+                        .then(
+                            if (selected) {
+                                Modifier
+                                    .shadow(
+                                        elevation = 8.dp,
+                                        shape = bubbleShape,
+                                        ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                                        spotColor = Color.Black.copy(alpha = 0.10f),
+                                    )
+                                    .background(bubbleFill)
+                                    .border(1.dp, bubbleBorder, bubbleShape)
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .clickable { onSelect(item.route) },
+                    contentAlignment = Alignment.Center,
                 ) {
                     Box {
                         Icon(
-                            imageVector = item.icon,
+                            imageVector = if (selected) item.selectedIcon else item.icon,
                             contentDescription = item.label,
-                            tint = tint,
-                            modifier = Modifier.size(20.dp),
+                            tint = iconTint,
+                            modifier = Modifier.size(25.dp),
                         )
                         if (item.badgeCount > 0) {
                             Box(
@@ -302,13 +320,6 @@ fun FloatingLiquidGlassDock(
                             )
                         }
                     }
-                    Text(
-                        text = item.label,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        color = tint,
-                        maxLines = 1,
-                    )
                 }
             }
         }

@@ -5,15 +5,26 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.SnackbarHost
@@ -41,9 +52,11 @@ import com.lcstore.app.ui.screens.AboutScreen
 import com.lcstore.app.ui.screens.AppDetailScreen
 import com.lcstore.app.ui.screens.CategoryScreen
 import com.lcstore.app.ui.screens.DiscoverScreen
-import com.lcstore.app.ui.screens.HubScreen
+import com.lcstore.app.ui.screens.DownloadsSubScreen
+import com.lcstore.app.ui.screens.MineScreen
 import com.lcstore.app.ui.screens.OpenSourceScreen
-import com.lcstore.app.ui.screens.SettingsScreen
+import com.lcstore.app.ui.screens.UpdatesSubScreen
+import com.lcstore.app.ui.screens.VaultSubScreen
 import com.lcstore.app.ui.theme.LCStoreTheme
 import com.lcstore.app.ui.viewmodel.LCStoreViewModel
 import dev.chrisbanes.haze.hazeSource
@@ -54,12 +67,14 @@ private object Routes {
     const val DISCOVER = "discover"
     const val CATEGORY = "category"
     const val OPEN_SOURCE = "open_source"
-    const val SETTINGS = "settings"
     const val MINE = "mine"
 }
 
 private enum class OverlayPage {
     DETAIL,
+    UPDATES,
+    DOWNLOADS,
+    VAULT,
     ABOUT,
 }
 
@@ -122,12 +137,18 @@ fun LCStoreApp(
         runCatching { context.startActivity(intent) }
     }
 
+    // 4-tab Icon-Only Liquid Glass Bottom Dock (推荐 / 分类 / 开源 / 我的)
     val navTabs = listOf(
-        NavTabItem(Routes.DISCOVER, "推荐", Icons.Rounded.AutoAwesome),
-        NavTabItem(Routes.CATEGORY, "分类", Icons.Rounded.Category),
-        NavTabItem(Routes.OPEN_SOURCE, "开源", Icons.Rounded.Code),
-        NavTabItem(Routes.SETTINGS, "设置", Icons.Rounded.Settings, badgeCount = downloadStates.size),
-        NavTabItem(Routes.MINE, "我的", Icons.Rounded.Person, badgeCount = mineState.updates.size),
+        NavTabItem(Routes.DISCOVER, "推荐", Icons.Outlined.AutoAwesome, Icons.Rounded.AutoAwesome),
+        NavTabItem(Routes.CATEGORY, "分类", Icons.Outlined.Category, Icons.Rounded.Category),
+        NavTabItem(Routes.OPEN_SOURCE, "开源", Icons.Outlined.Code, Icons.Rounded.Code),
+        NavTabItem(
+            Routes.MINE,
+            "我的",
+            Icons.Outlined.Person,
+            Icons.Rounded.Person,
+            badgeCount = mineState.updates.size + downloadStates.size,
+        ),
     )
 
     LCStoreTheme(
@@ -143,125 +164,163 @@ fun LCStoreApp(
                     .fillMaxSize()
                     .hazeSource(state = hazeState),
             ) {
-                when (currentOverlay) {
-                    OverlayPage.DETAIL -> {
-                        val pkg = detailState.app?.packageName.orEmpty()
-                        AppDetailScreen(
-                            state = detailState,
-                            downloadState = downloadStates[pkg],
-                            onBack = ::popOverlay,
-                            onToggleFavorite = viewModel::toggleFavorite,
-                            onDownload = { viewModel.startDownload(it) },
-                            onInstallDownloaded = viewModel::installDownloaded,
-                            onLaunchApp = viewModel::launchInstalledApp,
-                            onLoadHistory = viewModel::loadHistoricalVersions,
-                            onDownloadHistory = viewModel::downloadHistoricalVersion,
-                            onDownloadGithubRelease = viewModel::downloadGithubRelease,
-                            onLoadComments = viewModel::loadComments,
-                            onTranslateIntro = viewModel::translateIntroduction,
-                            onToggleShowOriginal = viewModel::toggleShowOriginalText,
-                        )
-                    }
-
-                    OverlayPage.ABOUT -> {
-                        AboutScreen(onBack = ::popOverlay)
-                    }
-
-                    null -> {
-                        when (selectedTab) {
-                            Routes.DISCOVER -> DiscoverScreen(
-                                state = discoverState,
-                                searchState = searchState,
-                                onSelectSource = viewModel::selectDiscoverSource,
-                                onRefresh = viewModel::refreshDiscover,
-                                onSearchActiveChange = viewModel::setSearchActive,
-                                onQueryChange = viewModel::updateSearchQuery,
-                                onSearch = viewModel::performSearch,
-                                onToggleSearchSource = viewModel::toggleSearchSource,
-                                onToggleFilterAds = viewModel::toggleFilterAds,
-                                onClearHistory = viewModel::clearSearchHistory,
-                                onOpenAppDetail = ::openDetail,
-                                onDownloadApp = { viewModel.startDownload(it) },
-                            )
-
-                            Routes.CATEGORY -> CategoryScreen(
-                                state = categoryState,
-                                onSelectSource = viewModel::selectCategorySource,
-                                onSelectCategory = viewModel::selectCategoryType,
-                                onSelectAppSub = viewModel::selectAppSubCategory,
-                                onSelectGameSub = viewModel::selectGameSubCategory,
-                                onSelectOption = viewModel::selectCategoryOption,
-                                onRefresh = viewModel::loadCategoryApps,
-                                onLoadMore = viewModel::loadMoreCategoryApps,
-                                onOpenAppDetail = ::openDetail,
-                                onDownloadApp = { viewModel.startDownload(it) },
-                            )
-
-                            Routes.OPEN_SOURCE -> OpenSourceScreen(
-                                state = openSourceState,
-                                isGithubLoggedIn = githubToken.loggedIn,
-                                onSelectSource = viewModel::selectOpenSource,
-                                onToggleGithubSort = viewModel::toggleGithubSort,
-                                onRefresh = viewModel::refreshOpenSource,
-                                onLoadMore = viewModel::loadMoreOpenSource,
-                                onOpenGithubLogin = {
-                                    selectedTab = Routes.SETTINGS
-                                    viewModel.startGithubDeviceLogin()
-                                },
-                                onOpenGithubRepo = { entry ->
-                                    viewModel.openGithubRepoDetail(entry)
-                                    overlayStack.add(OverlayPage.DETAIL)
-                                },
-                                onOpenAppDetail = ::openDetail,
-                                onDownloadApp = { viewModel.startDownload(it) },
-                            )
-
-                            Routes.SETTINGS -> SettingsScreen(
-                                state = settingsState,
-                                downloads = downloadStates,
-                                githubToken = githubToken,
-                                githubLogin = githubLogin,
+                AnimatedContent(
+                    targetState = currentOverlay,
+                    transitionSpec = {
+                        if (targetState != null) {
+                            (slideInHorizontally(tween(240)) { it / 4 } + fadeIn(tween(220))) togetherWith
+                                (fadeOut(tween(180)))
+                        } else {
+                            (fadeIn(tween(200))) togetherWith
+                                (slideOutHorizontally(tween(220)) { it / 4 } + fadeOut(tween(180)))
+                        }
+                    },
+                    label = "overlayTransition",
+                ) { overlay ->
+                    when (overlay) {
+                        OverlayPage.DETAIL -> {
+                            val pkg = detailState.app?.packageName.orEmpty()
+                            AppDetailScreen(
+                                state = detailState,
+                                downloadState = downloadStates[pkg],
+                                onBack = ::popOverlay,
+                                onToggleFavorite = viewModel::toggleFavorite,
+                                onDownload = { viewModel.startDownload(it) },
                                 onInstallDownloaded = viewModel::installDownloaded,
-                                onCancelDownload = viewModel::cancelDownload,
-                                onClearDownload = viewModel::clearDownload,
-                                onStartGithubLogin = viewModel::startGithubDeviceLogin,
-                                onCancelGithubLogin = viewModel::cancelGithubDeviceLogin,
-                                onLogoutGithub = viewModel::logoutGithub,
-                                onOpenAbout = { overlayStack.add(OverlayPage.ABOUT) },
-                                onSetThemeMode = viewModel::setThemeMode,
-                                onSetAmoledBlack = viewModel::setAmoledBlack,
-                                onSetAutoTranslate = viewModel::setAutoTranslateEnabled,
-                                onSetInstallerMode = viewModel::setInstallerMode,
-                                onSetSaveToDownloads = viewModel::setSaveToDownloads,
-                                onSetDeltaUpdate = viewModel::setDeltaUpdateEnabled,
+                                onLaunchApp = viewModel::launchInstalledApp,
+                                onLoadHistory = viewModel::loadHistoricalVersions,
+                                onDownloadHistory = viewModel::downloadHistoricalVersion,
+                                onDownloadGithubRelease = viewModel::downloadGithubRelease,
+                                onLoadComments = viewModel::loadComments,
+                                onTranslateIntro = viewModel::translateIntroduction,
+                                onToggleShowOriginal = viewModel::toggleShowOriginalText,
                             )
+                        }
 
-                            Routes.MINE -> HubScreen(
-                                state = mineState,
-                                favorites = favorites,
-                                onCheckUpdates = viewModel::checkUpdates,
-                                onUpdateAll = viewModel::updateAllApps,
-                                onToggleUpdateSource = viewModel::toggleUpdateSource,
-                                onDownloadUpdate = { viewModel.startDownload(it, isUpdate = true) },
-                                onOpenAppDetail = ::openDetail,
-                                onOpenFavorite = { fav ->
-                                    openDetail(
-                                        MarketAppInfo(
-                                            appId = fav.appId,
-                                            packageName = fav.packageName,
-                                            displayName = fav.displayName,
-                                            publisherName = "",
-                                            versionName = "",
-                                            versionCode = 0L,
-                                            icon = fav.icon,
-                                            apkSize = 0L,
-                                            ratingScore = 0.0,
-                                            openLink = fav.openLink,
-                                            source = fav.source,
-                                        ),
-                                    )
+                        OverlayPage.UPDATES -> UpdatesSubScreen(
+                            state = mineState,
+                            onBack = ::popOverlay,
+                            onCheckUpdates = viewModel::checkUpdates,
+                            onUpdateAll = viewModel::updateAllApps,
+                            onToggleUpdateSource = viewModel::toggleUpdateSource,
+                            onDownloadUpdate = { viewModel.startDownload(it, isUpdate = true) },
+                            onOpenAppDetail = ::openDetail,
+                        )
+
+                        OverlayPage.DOWNLOADS -> DownloadsSubScreen(
+                            downloads = downloadStates,
+                            onBack = ::popOverlay,
+                            onInstallDownloaded = viewModel::installDownloaded,
+                            onCancelDownload = viewModel::cancelDownload,
+                            onClearDownload = viewModel::clearDownload,
+                        )
+
+                        OverlayPage.VAULT -> VaultSubScreen(
+                            state = mineState,
+                            favorites = favorites,
+                            onBack = ::popOverlay,
+                            onOpenFavorite = { fav ->
+                                openDetail(
+                                    MarketAppInfo(
+                                        appId = fav.appId,
+                                        packageName = fav.packageName,
+                                        displayName = fav.displayName,
+                                        publisherName = "",
+                                        versionName = "",
+                                        versionCode = 0L,
+                                        icon = fav.icon,
+                                        apkSize = 0L,
+                                        ratingScore = 0.0,
+                                        openLink = fav.openLink,
+                                        source = fav.source,
+                                    ),
+                                )
+                            },
+                            onOpenAppDetail = ::openDetail,
+                        )
+
+                        OverlayPage.ABOUT -> AboutScreen(onBack = ::popOverlay)
+
+                        null -> {
+                            AnimatedContent(
+                                targetState = selectedTab,
+                                transitionSpec = {
+                                    (fadeIn(tween(180)) + scaleIn(tween(180), initialScale = 0.985f)) togetherWith
+                                        fadeOut(tween(140))
                                 },
-                            )
+                                label = "tabTransition",
+                            ) { tab ->
+                                when (tab) {
+                                    Routes.DISCOVER -> DiscoverScreen(
+                                        state = discoverState,
+                                        searchState = searchState,
+                                        onSelectSource = viewModel::selectDiscoverSource,
+                                        onRefresh = viewModel::refreshDiscover,
+                                        onSearchActiveChange = viewModel::setSearchActive,
+                                        onQueryChange = viewModel::updateSearchQuery,
+                                        onSearch = viewModel::performSearch,
+                                        onToggleSearchSource = viewModel::toggleSearchSource,
+                                        onToggleFilterAds = viewModel::toggleFilterAds,
+                                        onClearHistory = viewModel::clearSearchHistory,
+                                        onOpenAppDetail = ::openDetail,
+                                        onDownloadApp = { viewModel.startDownload(it) },
+                                    )
+
+                                    Routes.CATEGORY -> CategoryScreen(
+                                        state = categoryState,
+                                        onSelectSource = viewModel::selectCategorySource,
+                                        onSelectCategory = viewModel::selectCategoryType,
+                                        onSelectAppSub = viewModel::selectAppSubCategory,
+                                        onSelectGameSub = viewModel::selectGameSubCategory,
+                                        onSelectOption = viewModel::selectCategoryOption,
+                                        onRefresh = viewModel::loadCategoryApps,
+                                        onLoadMore = viewModel::loadMoreCategoryApps,
+                                        onOpenAppDetail = ::openDetail,
+                                        onDownloadApp = { viewModel.startDownload(it) },
+                                    )
+
+                                    Routes.OPEN_SOURCE -> OpenSourceScreen(
+                                        state = openSourceState,
+                                        isGithubLoggedIn = githubToken.loggedIn,
+                                        onSelectSource = viewModel::selectOpenSource,
+                                        onToggleGithubSort = viewModel::toggleGithubSort,
+                                        onRefresh = viewModel::refreshOpenSource,
+                                        onLoadMore = viewModel::loadMoreOpenSource,
+                                        onOpenGithubLogin = {
+                                            selectedTab = Routes.MINE
+                                            viewModel.startGithubDeviceLogin()
+                                        },
+                                        onOpenGithubRepo = { entry ->
+                                            viewModel.openGithubRepoDetail(entry)
+                                            overlayStack.add(OverlayPage.DETAIL)
+                                        },
+                                        onOpenAppDetail = ::openDetail,
+                                        onDownloadApp = { viewModel.startDownload(it) },
+                                    )
+
+                                    Routes.MINE -> MineScreen(
+                                        mineState = mineState,
+                                        settingsState = settingsState,
+                                        downloads = downloadStates,
+                                        favorites = favorites,
+                                        githubToken = githubToken,
+                                        githubLogin = githubLogin,
+                                        onOpenUpdates = { overlayStack.add(OverlayPage.UPDATES) },
+                                        onOpenDownloads = { overlayStack.add(OverlayPage.DOWNLOADS) },
+                                        onOpenVault = { overlayStack.add(OverlayPage.VAULT) },
+                                        onOpenAbout = { overlayStack.add(OverlayPage.ABOUT) },
+                                        onStartGithubLogin = viewModel::startGithubDeviceLogin,
+                                        onCancelGithubLogin = viewModel::cancelGithubDeviceLogin,
+                                        onLogoutGithub = viewModel::logoutGithub,
+                                        onSetThemeMode = viewModel::setThemeMode,
+                                        onSetAmoledBlack = viewModel::setAmoledBlack,
+                                        onSetAutoTranslate = viewModel::setAutoTranslateEnabled,
+                                        onSetInstallerMode = viewModel::setInstallerMode,
+                                        onSetSaveToDownloads = viewModel::setSaveToDownloads,
+                                        onSetDeltaUpdate = viewModel::setDeltaUpdateEnabled,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -317,7 +376,6 @@ fun LCStoreApp(
             )
         }
 
-        // Repository-emitted install user actions
         when (val action = repoPendingAction) {
             InstallUserAction.GrantUnknownSourcesPermission -> {
                 AlertDialog(
