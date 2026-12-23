@@ -98,6 +98,8 @@ data class DetailUiState(
     val comments: List<AppComment> = emptyList(),
     val isLoadingComments: Boolean = false,
     val translatedIntro: String? = null,
+    val translatedChangeLog: String? = null,
+    val showOriginalText: Boolean = false,
     val isTranslating: Boolean = false,
     val isFavorite: Boolean = false,
 )
@@ -105,6 +107,7 @@ data class DetailUiState(
 data class SettingsUiState(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val amoledBlack: Boolean = false,
+    val autoTranslateEnabled: Boolean = true,
     val installerMode: InstallerMode = InstallerMode.STANDARD,
     val saveToDownloads: Boolean = false,
     val deltaUpdateEnabled: Boolean = true,
@@ -558,11 +561,63 @@ class LCStoreViewModel(
                 marketSource.appDetail(app.source, app.appId, app.packageName)
             }.onSuccess { detail ->
                 _detail.update { it.copy(app = detail.app, detail = detail, isLoading = false, error = null) }
+                if (_settings.value.autoTranslateEnabled) {
+                    autoTranslateIfEnglish(detail)
+                }
             }.onFailure { err ->
                 if (err is CancellationException) throw err
                 _detail.update { it.copy(isLoading = false, error = err.message ?: "加载应用详情失败") }
             }
         }
+    }
+
+    private fun isLikelyEnglish(text: String): Boolean {
+        val trimmed = text.trim()
+        if (trimmed.length < 16) return false
+        var latin = 0
+        var cjk = 0
+        for (ch in trimmed) {
+            when {
+                ch in 'A'..'Z' || ch in 'a'..'z' -> latin++
+                ch in '\u4E00'..'\u9FFF' -> cjk++
+            }
+        }
+        return latin >= 12 && cjk * 4 < latin
+    }
+
+    private fun autoTranslateIfEnglish(detail: AppDetail) {
+        val intro = detail.introduction.ifBlank { detail.brief }
+        val log = detail.changeLog
+        val needIntro = isLikelyEnglish(intro)
+        val needLog = isLikelyEnglish(log)
+        if (!needIntro && !needLog) return
+
+        viewModelScope.launch {
+            _detail.update { it.copy(isTranslating = true) }
+            val settings = runCatching { translationRepo.settings.first() }.getOrDefault(TranslationSettings())
+            val tIntro = if (needIntro) {
+                runCatching { translationRepo.translate(intro, "zh-CN", settings) }.getOrNull()
+            } else null
+            val tLog = if (needLog) {
+                runCatching { translationRepo.translate(log, "zh-CN", settings) }.getOrNull()
+            } else null
+            _detail.update {
+                it.copy(
+                    translatedIntro = tIntro ?: it.translatedIntro,
+                    translatedChangeLog = tLog ?: it.translatedChangeLog,
+                    showOriginalText = false,
+                    isTranslating = false,
+                )
+            }
+        }
+    }
+
+    fun toggleShowOriginalText() {
+        _detail.update { it.copy(showOriginalText = !it.showOriginalText) }
+    }
+
+    fun setAutoTranslateEnabled(enabled: Boolean) {
+        _settings.update { it.copy(autoTranslateEnabled = enabled) }
     }
 
     fun openGithubRepoDetail(entry: GithubRankingEntry) {

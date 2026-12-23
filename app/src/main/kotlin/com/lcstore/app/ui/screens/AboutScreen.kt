@@ -2,8 +2,12 @@ package com.lcstore.app.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import com.lcstore.app.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -97,24 +101,14 @@ fun AboutScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Box(
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_launcher_art),
+                        contentDescription = "LC Store Icon",
+                        contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .size(68.dp)
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(Color(0xFF111629), CobaltIndigo, Color(0xFF6B84FF)),
-                                ),
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = "LC",
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = Color.White,
-                            fontWeight = FontWeight.ExtraBold,
-                        )
-                    }
+                            .size(76.dp)
+                            .clip(RoundedCornerShape(22.dp)),
+                    )
                     Text("LC Store", style = MaterialTheme.typography.headlineSmall)
                     Text(
                         text = "v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE}) · ${SourceCatalog.all.size} 个应用源",

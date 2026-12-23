@@ -43,6 +43,10 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.lcstore.app.domain.model.market.AppSource
 import com.lcstore.app.ui.model.SourceCatalog
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.materials.CupertinoMaterials
+import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
 import java.util.Locale
 
 @Composable
@@ -203,96 +207,139 @@ data class NavTabItem(
     val badgeCount: Int = 0,
 )
 
+@OptIn(ExperimentalHazeMaterialsApi::class)
 @Composable
-fun LCStoreBottomBar(
+fun FloatingLiquidGlassDock(
     items: List<NavTabItem>,
     selectedRoute: String,
+    hazeState: HazeState,
+    searchIcon: ImageVector,
     onSelect: (String) -> Unit,
+    onOpenSearch: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
-        tonalElevation = 0.dp,
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(0.75.dp)
-                    .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceAround,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                items.forEach { item ->
-                    val selected = item.route == selectedRoute
-                    val indicatorColor by animateColorAsState(
-                        targetValue = if (selected) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            Color.Transparent
-                        },
-                        label = "barIndicator",
-                    )
-                    val iconTint by animateColorAsState(
-                        targetValue = if (selected) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        label = "barIconTint",
-                    )
+    val isDark = MaterialTheme.colorScheme.background.red < 0.2f
+    val glassBorder = Brush.verticalGradient(
+        colors = if (isDark) {
+            listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.06f))
+        } else {
+            listOf(Color.White.copy(alpha = 0.95f), Color.Black.copy(alpha = 0.06f))
+        },
+    )
+    val glassFallback = if (isDark) {
+        Color(0xFF1A1F2B).copy(alpha = 0.72f)
+    } else {
+        Color.White.copy(alpha = 0.72f)
+    }
+    val hazeStyle = CupertinoMaterials.thin()
 
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable { onSelect(item.route) }
-                            .padding(vertical = 4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(3.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .width(52.dp)
-                                .height(30.dp)
-                                .clip(RoundedCornerShape(15.dp))
-                                .background(indicatorColor),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = item.icon,
-                                contentDescription = item.label,
-                                tint = iconTint,
-                                modifier = Modifier.size(21.dp),
-                            )
-                            if (item.badgeCount > 0) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .padding(top = 4.dp, end = 10.dp)
-                                        .size(7.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.secondary),
-                                )
-                            }
-                        }
-                        Text(
-                            text = item.label,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = iconTint,
-                            maxLines = 1,
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // Left: Floating Frosted Glass Tab Pill
+        val pillShape = RoundedCornerShape(32.dp)
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .shadow(
+                    elevation = 18.dp,
+                    shape = pillShape,
+                    ambientColor = Color.Black.copy(alpha = 0.12f),
+                    spotColor = Color.Black.copy(alpha = 0.14f),
+                )
+                .clip(pillShape)
+                .hazeEffect(state = hazeState, style = hazeStyle)
+                .background(glassFallback)
+                .border(1.dp, glassBorder, pillShape)
+                .padding(horizontal = 6.dp, vertical = 5.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            items.forEach { item ->
+                val selected = item.route == selectedRoute
+                val activeBg by animateColorAsState(
+                    targetValue = if (selected) {
+                        MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.12f)
+                    } else {
+                        Color.Transparent
+                    },
+                    label = "glassTabBg",
+                )
+                val tint by animateColorAsState(
+                    targetValue = if (selected) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
+                    },
+                    label = "glassTabTint",
+                )
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(activeBg)
+                        .clickable { onSelect(item.route) }
+                        .padding(vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Box {
+                        Icon(
+                            imageVector = item.icon,
+                            contentDescription = item.label,
+                            tint = tint,
+                            modifier = Modifier.size(21.dp),
                         )
+                        if (item.badgeCount > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.secondary),
+                            )
+                        }
                     }
+                    Text(
+                        text = item.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = tint,
+                        maxLines = 1,
+                    )
                 }
             }
+        }
+
+        // Right: Detached Circular Frosted Glass Search Button
+        Box(
+            modifier = Modifier
+                .size(58.dp)
+                .shadow(
+                    elevation = 18.dp,
+                    shape = CircleShape,
+                    ambientColor = Color.Black.copy(alpha = 0.12f),
+                    spotColor = Color.Black.copy(alpha = 0.14f),
+                )
+                .clip(CircleShape)
+                .hazeEffect(state = hazeState, style = hazeStyle)
+                .background(glassFallback)
+                .border(1.dp, glassBorder, CircleShape)
+                .clickable(onClick = onOpenSearch),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = searchIcon,
+                contentDescription = "搜索",
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(23.dp),
+            )
         }
     }
 }

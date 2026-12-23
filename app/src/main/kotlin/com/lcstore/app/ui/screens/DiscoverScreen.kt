@@ -15,25 +15,18 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Bookmark
-import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.SystemUpdateAlt
-import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -43,7 +36,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,183 +46,164 @@ import com.lcstore.app.domain.model.market.MarketAppInfo
 import com.lcstore.app.domain.model.today.TodayFeaturedItem
 import com.lcstore.app.ui.components.AppIconCard
 import com.lcstore.app.ui.components.BentoCard
-import com.lcstore.app.ui.components.EditorialSectionHeader
 import com.lcstore.app.ui.components.FormatUtils
 import com.lcstore.app.ui.components.SourcePill
 import com.lcstore.app.ui.model.SourceCatalog
-import com.lcstore.app.ui.theme.CobaltIndigo
-import com.lcstore.app.ui.theme.EditorialCoral
-import com.lcstore.app.ui.theme.EmeraldMint
 import com.lcstore.app.ui.viewmodel.DiscoverUiState
 
 @Composable
 fun DiscoverScreen(
     state: DiscoverUiState,
-    updateCount: Int,
-    favoriteCount: Int,
     onSelectSource: (AppSource) -> Unit,
     onRefresh: () -> Unit,
-    onOpenSearch: () -> Unit,
-    onOpenOpenSource: () -> Unit,
-    onOpenHub: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenAppDetail: (MarketAppInfo) -> Unit,
     onDownloadApp: (MarketAppInfo) -> Unit,
 ) {
+    val isDark = MaterialTheme.colorScheme.background.red < 0.2f
+    val heroGradient = if (isDark) {
+        Brush.verticalGradient(
+            listOf(Color(0xFF14214A), Color(0xFF1A2D66), MaterialTheme.colorScheme.background),
+        )
+    } else {
+        Brush.verticalGradient(
+            listOf(Color(0xFF2848C8), Color(0xFF5377F0), Color(0xFF8AA8FF)),
+        )
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+            .background(MaterialTheme.colorScheme.background),
+        contentPadding = PaddingValues(bottom = 110.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        // 1. Editorial Masthead
+        // 1. Atmospheric Full-Bleed Gradient Header + Seamless Curved Sheet Top
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(heroGradient)
+                    .statusBarsPadding(),
             ) {
-                Column {
-                    Text(
-                        text = "LC STORE · EDITION",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    Text(
-                        text = "探索精选",
-                        style = MaterialTheme.typography.displaySmall,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Surface(
-                        onClick = onOpenSearch,
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surface,
-                        border = androidx.compose.foundation.BorderStroke(
-                            1.dp,
-                            MaterialTheme.colorScheme.outlineVariant,
-                        ),
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 22.dp, end = 20.dp, top = 16.dp, bottom = 18.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = "搜索",
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(10.dp).size(20.dp),
-                        )
-                    }
-                    Surface(
-                        onClick = onOpenSettings,
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surface,
-                        border = androidx.compose.foundation.BorderStroke(
-                            1.dp,
-                            MaterialTheme.colorScheme.outlineVariant,
-                        ),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Settings,
-                            contentDescription = "设置",
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(10.dp).size(20.dp),
-                        )
-                    }
-                }
-            }
-        }
-
-        // 2. Bento 2x2 Quick-Access Mosaic
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    BentoQuickTile(
-                        title = "多源聚合搜",
-                        subtitle = "32 个应用源并行",
-                        icon = Icons.Rounded.TravelExplore,
-                        accent = CobaltIndigo,
-                        modifier = Modifier.weight(1f),
-                        onClick = onOpenSearch,
-                    )
-                    BentoQuickTile(
-                        title = "开源工坊",
-                        subtitle = "GitHub · Codeberg · Gitee",
-                        icon = Icons.Rounded.Code,
-                        accent = EmeraldMint,
-                        modifier = Modifier.weight(1f),
-                        onClick = onOpenOpenSource,
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    BentoQuickTile(
-                        title = "聚合更新",
-                        subtitle = if (updateCount > 0) "$updateCount 个可升级" else "检查本机更新",
-                        icon = Icons.Rounded.SystemUpdateAlt,
-                        accent = EditorialCoral,
-                        modifier = Modifier.weight(1f),
-                        onClick = onOpenHub,
-                    )
-                    BentoQuickTile(
-                        title = "我的收藏",
-                        subtitle = "$favoriteCount 款书签应用",
-                        icon = Icons.Rounded.Bookmark,
-                        accent = Color(0xFF8B5CF6),
-                        modifier = Modifier.weight(1f),
-                        onClick = onOpenHub,
-                    )
-                }
-            }
-        }
-
-        // 3. Editorial Feed Source Switcher
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                EditorialSectionHeader(
-                    kicker = "CURATED STREAM",
-                    title = "编辑推荐画报",
-                    actionLabel = "刷新",
-                    onActionClick = onRefresh,
-                )
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(SourceCatalog.todayFeedSources) { source ->
-                        val meta = SourceCatalog.metaOf(source)
-                        val selected = state.activeFeedSource == source
-                        FilterChip(
-                            selected = selected,
-                            onClick = { onSelectSource(source) },
-                            label = {
-                                Text(
-                                    text = meta.shortTitle,
-                                    style = MaterialTheme.typography.labelLarge,
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "发现",
+                                style = MaterialTheme.typography.displaySmall,
+                                color = Color.White,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                            Text(
+                                text = "LC Store · 多源精选画报",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.White.copy(alpha = 0.82f),
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.2f))
+                                    .clickable(onClick = onRefresh),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = "刷新",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp),
                                 )
-                            },
-                            shape = RoundedCornerShape(999.dp),
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                            ),
-                        )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.2f))
+                                    .clickable(onClick = onOpenSettings),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Settings,
+                                    contentDescription = "设置",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
                     }
+
+                    // Featured Hero Spotlight nestled inside the atmospheric header
+                    val hero = state.items.firstOrNull()
+                    if (hero != null) {
+                        Box(modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) {
+                            HeroEditorialSpotlight(
+                                item = hero,
+                                source = state.activeFeedSource,
+                                onOpenAppDetail = onOpenAppDetail,
+                                onDownloadApp = onDownloadApp,
+                            )
+                        }
+                        Spacer(Modifier.height(16.dp))
+                    }
+
+                    // Curved top edge of the lower white/alabaster canvas
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(24.dp)
+                            .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                            .background(MaterialTheme.colorScheme.background),
+                    )
                 }
             }
         }
 
-        // 4. Loading / Error / Hero + Magazine Feed
+        // 2. Clean Source Switcher Pills (no cluttered 4-tile grid!)
+        item {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(SourceCatalog.todayFeedSources) { source ->
+                    val meta = SourceCatalog.metaOf(source)
+                    val selected = state.activeFeedSource == source
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onSelectSource(source) },
+                        label = {
+                            Text(
+                                text = meta.shortTitle,
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        },
+                        shape = RoundedCornerShape(999.dp),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primary,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                            containerColor = MaterialTheme.colorScheme.surface,
+                        ),
+                        border = null,
+                    )
+                }
+            }
+        }
+
+        // 3. Loading / Error / Clean Curated Cards
         if (state.isLoading && state.items.isEmpty()) {
             item {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(240.dp),
+                        .height(220.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     CircularProgressIndicator(strokeWidth = 3.dp)
@@ -238,7 +211,11 @@ fun DiscoverScreen(
             }
         } else if (state.error != null && state.items.isEmpty()) {
             item {
-                BentoCard(modifier = Modifier.fillMaxWidth()) {
+                BentoCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp),
+                ) {
                     Column(
                         modifier = Modifier.padding(24.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -254,90 +231,26 @@ fun DiscoverScreen(
                             shape = RoundedCornerShape(999.dp),
                             color = MaterialTheme.colorScheme.primary,
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Icon(Icons.Rounded.Refresh, null, tint = Color.White, modifier = Modifier.size(16.dp))
-                                Text("重新加载", color = Color.White, style = MaterialTheme.typography.labelLarge)
-                            }
+                            Text(
+                                text = "重新加载",
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
+                            )
                         }
                     }
                 }
             }
         } else {
-            val hero = state.items.firstOrNull()
-            if (hero != null) {
-                item {
-                    HeroEditorialSpotlight(
-                        item = hero,
+            items(state.items.drop(1)) { item ->
+                Box(modifier = Modifier.padding(horizontal = 20.dp)) {
+                    EditorialFeedCard(
+                        item = item,
                         source = state.activeFeedSource,
                         onOpenAppDetail = onOpenAppDetail,
                         onDownloadApp = onDownloadApp,
                     )
                 }
-            }
-
-            items(state.items.drop(1)) { item ->
-                EditorialFeedCard(
-                    item = item,
-                    source = state.activeFeedSource,
-                    onOpenAppDetail = onOpenAppDetail,
-                    onDownloadApp = onDownloadApp,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun BentoQuickTile(
-    title: String,
-    subtitle: String,
-    icon: ImageVector,
-    accent: Color,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    BentoCard(
-        modifier = modifier,
-        cornerRadius = 22.dp,
-        onClick = onClick,
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(accent.copy(alpha = 0.13f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = title,
-                    tint = accent,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
             }
         }
     }
@@ -351,14 +264,14 @@ private fun HeroEditorialSpotlight(
     onDownloadApp: (MarketAppInfo) -> Unit,
 ) {
     val featuredApp = item.app ?: item.apps.firstOrNull()
-    val shape = RoundedCornerShape(28.dp)
+    val shape = RoundedCornerShape(26.dp)
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(310.dp)
+            .height(250.dp)
             .clip(shape)
-            .background(Color(0xFF141824))
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), shape)
+            .background(Color(0xFF121826))
+            .border(1.dp, Color.White.copy(alpha = 0.25f), shape)
             .clickable(enabled = featuredApp != null) {
                 featuredApp?.let(onOpenAppDetail)
             },
@@ -371,25 +284,23 @@ private fun HeroEditorialSpotlight(
                 modifier = Modifier.fillMaxSize(),
             )
         }
-        // Editorial gradient scrim
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        colors = listOf(
-                            Color.Black.copy(alpha = 0.15f),
+                        listOf(
+                            Color.Black.copy(alpha = 0.12f),
                             Color.Black.copy(alpha = 0.35f),
-                            Color.Black.copy(alpha = 0.86f),
+                            Color.Black.copy(alpha = 0.85f),
                         ),
                     ),
                 ),
         )
-
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(20.dp),
+                .padding(18.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(
@@ -398,7 +309,7 @@ private fun HeroEditorialSpotlight(
             ) {
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = Color.White.copy(alpha = 0.2f),
+                    color = Color.White.copy(alpha = 0.22f),
                 ) {
                     Text(
                         text = item.awardName.ifBlank { "今日焦点" },
@@ -410,29 +321,20 @@ private fun HeroEditorialSpotlight(
                 SourcePill(source = source)
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     text = item.title.ifBlank { featuredApp?.displayName.orEmpty() },
-                    style = MaterialTheme.typography.headlineMedium,
+                    style = MaterialTheme.typography.headlineSmall,
                     color = Color.White,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (item.summary.isNotBlank()) {
-                    Text(
-                        text = item.summary,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.82f),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
                 if (featuredApp != null) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(18.dp))
-                            .background(Color.White.copy(alpha = 0.14f))
+                            .background(Color.White.copy(alpha = 0.16f))
                             .padding(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -440,7 +342,7 @@ private fun HeroEditorialSpotlight(
                         AppIconCard(
                             iconUrl = featuredApp.icon,
                             appName = featuredApp.displayName,
-                            size = 44.dp,
+                            size = 42.dp,
                             cornerRadius = 12.dp,
                         )
                         Column(modifier = Modifier.weight(1f)) {
@@ -452,12 +354,12 @@ private fun HeroEditorialSpotlight(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = buildString {
-                                    if (featuredApp.versionName.isNotBlank()) append("v${featuredApp.versionName}")
-                                    if (featuredApp.apkSize > 0) append(" · ${FormatUtils.formatSize(featuredApp.apkSize)}")
-                                }.ifBlank { featuredApp.publisherName },
+                                text = listOfNotNull(
+                                    featuredApp.versionName.takeIf { it.isNotBlank() }?.let { "v$it" },
+                                    featuredApp.apkSize.takeIf { it > 0 }?.let { FormatUtils.formatSize(it) },
+                                ).joinToString(" · ").ifBlank { featuredApp.publisherName },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.75f),
+                                color = Color.White.copy(alpha = 0.78f),
                                 maxLines = 1,
                             )
                         }
@@ -469,8 +371,8 @@ private fun HeroEditorialSpotlight(
                             Text(
                                 text = "获取",
                                 style = MaterialTheme.typography.labelLarge,
-                                color = Color(0xFF12141A),
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
+                                color = Color(0xFF111318),
+                                modifier = Modifier.padding(horizontal = 15.dp, vertical = 6.dp),
                             )
                         }
                     }
@@ -490,6 +392,7 @@ private fun EditorialFeedCard(
     val app = item.app ?: item.apps.firstOrNull()
     BentoCard(
         modifier = Modifier.fillMaxWidth(),
+        cornerRadius = 24.dp,
         onClick = { app?.let(onOpenAppDetail) },
     ) {
         if (item.coverImage.isNotBlank()) {
@@ -499,7 +402,7 @@ private fun EditorialFeedCard(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(150.dp),
+                    .height(148.dp),
             )
         }
         Column(

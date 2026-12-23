@@ -82,6 +82,7 @@ fun AppDetailScreen(
     onDownloadHistory: (AppSource, HistoricalVersion) -> Unit,
     onLoadComments: (AppSource?) -> Unit,
     onTranslateIntro: () -> Unit,
+    onToggleShowOriginal: () -> Unit,
 ) {
     val app = state.app
     val detail = state.detail
@@ -324,7 +325,12 @@ fun AppDetailScreen(
                         }
                     }
                 } else {
-                    val changelog = detail?.changeLog?.takeIf { it.isNotBlank() } ?: app.changeLog
+                    val rawChangelog = detail?.changeLog?.takeIf { it.isNotBlank() } ?: app.changeLog
+                    val changelog = if (!state.showOriginalText && !state.translatedChangeLog.isNullOrBlank()) {
+                        state.translatedChangeLog
+                    } else {
+                        rawChangelog
+                    }
                     if (changelog.isNotBlank()) {
                         item {
                             BentoCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
@@ -343,7 +349,13 @@ fun AppDetailScreen(
                         }
                     }
 
-                    val intro = state.translatedIntro ?: detail?.introduction?.ifBlank { detail.brief }.orEmpty()
+                    val rawIntro = detail?.introduction?.ifBlank { detail.brief }.orEmpty()
+                    val hasTranslation = !state.translatedIntro.isNullOrBlank()
+                    val intro = if (!state.showOriginalText && hasTranslation) {
+                        state.translatedIntro!!
+                    } else {
+                        rawIntro
+                    }
                     if (intro.isNotBlank()) {
                         item {
                             BentoCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
@@ -358,7 +370,9 @@ fun AppDetailScreen(
                                     ) {
                                         Text("应用介绍", style = MaterialTheme.typography.titleMedium)
                                         Surface(
-                                            onClick = onTranslateIntro,
+                                            onClick = {
+                                                if (hasTranslation) onToggleShowOriginal() else onTranslateIntro()
+                                            },
                                             shape = RoundedCornerShape(999.dp),
                                             color = MaterialTheme.colorScheme.primaryContainer,
                                         ) {
@@ -369,7 +383,12 @@ fun AppDetailScreen(
                                             ) {
                                                 Icon(Icons.Rounded.Translate, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
                                                 Text(
-                                                    text = if (state.isTranslating) "翻译中…" else "按需翻译",
+                                                    text = when {
+                                                        state.isTranslating -> "自动翻译中…"
+                                                        hasTranslation && !state.showOriginalText -> "已自动翻译 · 看原文"
+                                                        hasTranslation && state.showOriginalText -> "查看译文"
+                                                        else -> "翻译为中文"
+                                                    },
                                                     style = MaterialTheme.typography.labelMedium,
                                                     color = MaterialTheme.colorScheme.primary,
                                                 )

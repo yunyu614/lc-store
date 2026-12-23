@@ -44,6 +44,7 @@ fun SettingsScreen(
     onOpenAbout: () -> Unit,
     onSetThemeMode: (ThemeMode) -> Unit,
     onSetAmoledBlack: (Boolean) -> Unit,
+    onSetAutoTranslate: (Boolean) -> Unit,
     onSetInstallerMode: (InstallerMode) -> Unit,
     onSetSaveToDownloads: (Boolean) -> Unit,
     onSetDeltaUpdate: (Boolean) -> Unit,
@@ -105,6 +106,22 @@ fun SettingsScreen(
                             }
                         }
                     }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("自动翻译英文介绍", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                text = "打开英文应用详情时自动识别并翻译介绍与更新日志，支持一键切换原文",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(checked = state.autoTranslateEnabled, onCheckedChange = onSetAutoTranslate)
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,

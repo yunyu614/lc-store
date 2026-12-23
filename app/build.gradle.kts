@@ -18,8 +18,8 @@ android {
         applicationId = "com.lcstore.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 101
-        versionName = "1.0.1"
+        versionCode = 110
+        versionName = "1.1.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
@@ -89,6 +89,8 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.coil.singleton)
     implementation(libs.coil.network.ktor3)
+    implementation(libs.haze)
+    implementation(libs.haze.materials)
 
     implementation(libs.koin.core)
     implementation(libs.koin.android)
