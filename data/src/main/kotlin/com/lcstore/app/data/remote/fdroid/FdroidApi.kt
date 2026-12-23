@@ -100,13 +100,19 @@ internal class FdroidApi(
      * 且不含版本信息；版本号在详情/下载阶段按包名补齐。
      */
     suspend fun search(keyword: String, page: Int): SearchPage {
-        if (config.indexedSearch) {
-            if (keyword.isBlank()) return SearchPage(emptyList(), false)
-            val matches = indexCache.summary().apps.entries.filter { (pkg, entry) ->
-                pkg.contains(keyword, true) || entry.displayName.contains(keyword, true) ||
-                    entry.summary.contains(keyword, true)
-            }.sortedWith(compareByDescending<Map.Entry<String, FdroidAppSummary>> { it.key.equals(keyword, true) }
-                .thenBy { it.value.displayName.lowercase() })
+        if (config.indexedSearch || keyword.trim() == "*") {
+            val trimmed = keyword.trim()
+            if (trimmed.isBlank()) return SearchPage(emptyList(), false)
+            val allApps = indexCache.summary().apps.entries
+            val matches = if (trimmed == "*") {
+                allApps.sortedByDescending { it.value.latest?.versionCode ?: 0L }
+            } else {
+                allApps.filter { (pkg, entry) ->
+                    pkg.contains(trimmed, true) || entry.displayName.contains(trimmed, true) ||
+                        entry.summary.contains(trimmed, true)
+                }.sortedWith(compareByDescending<Map.Entry<String, FdroidAppSummary>> { it.key.equals(trimmed, true) }
+                    .thenBy { it.value.displayName.lowercase() })
+            }
             val offset = page.coerceAtLeast(0) * HistoryPageSize
             val items = matches.drop(offset).take(HistoryPageSize).map { (pkg, entry) ->
                 MarketAppInfo(

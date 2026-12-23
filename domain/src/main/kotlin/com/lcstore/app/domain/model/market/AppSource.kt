@@ -213,7 +213,8 @@ enum class AppSource(val token: String, val capabilities: SourceCapabilities) {
         SourceCapabilities(
             supportsComments = false, supportsSameDeveloperApps = false,
             prefersOpenLinkLaunch = false, reportsDeltaSize = false,
-            supportsTodayFeed = false, todayFullCoverOverlay = false, supportsUpdates = true,
+            supportsTodayFeed = false, todayFullCoverOverlay = false,
+            supportsUpdates = true, supportsHistoricalVersions = true,
         ),
     ),
     GITLAB(
@@ -233,8 +234,9 @@ enum class AppSource(val token: String, val capabilities: SourceCapabilities) {
             reportsDeltaSize = false,
             supportsTodayFeed = false,
             todayFullCoverOverlay = false,
-            // 以 Xposed Module Repository 的正式版 Release 做更新比对
+            // 以 Xposed Module Repository 的正式版 Release 做更新比对，并支持全部历史 Release
             supportsUpdates = true,
+            supportsHistoricalVersions = true,
         ),
     ),
 

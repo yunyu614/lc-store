@@ -2,7 +2,6 @@ package com.lcstore.app.ui.viewmodel
 
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lcstore.app.domain.model.download.DownloadState
@@ -13,19 +12,29 @@ import com.lcstore.app.domain.model.market.AppCategory
 import com.lcstore.app.domain.model.market.AppComment
 import com.lcstore.app.domain.model.market.AppDetail
 import com.lcstore.app.domain.model.market.AppSource
+import com.lcstore.app.domain.model.market.AppSubCategory
+import com.lcstore.app.domain.model.market.CategoryOption
+import com.lcstore.app.domain.model.market.GameSubCategory
 import com.lcstore.app.domain.model.market.GithubRankingEntry
+import com.lcstore.app.domain.model.market.GithubRelease
 import com.lcstore.app.domain.model.market.HistoricalVersion
 import com.lcstore.app.domain.model.market.MarketAppInfo
 import com.lcstore.app.domain.model.today.TodayFeaturedItem
+import com.lcstore.app.domain.repository.DeviceLoginStart
 import com.lcstore.app.domain.repository.DownloadRepository
 import com.lcstore.app.domain.repository.FavoriteApp
 import com.lcstore.app.domain.repository.FavoritesRepository
+import com.lcstore.app.domain.repository.GithubRepository
 import com.lcstore.app.domain.repository.InstalledPackagesRepository
 import com.lcstore.app.domain.repository.InstallerPreferencesRepository
 import com.lcstore.app.domain.repository.MarketSourceRepository
+import com.lcstore.app.domain.repository.ReleaseTokenRepository
+import com.lcstore.app.domain.repository.ReleaseTokenState
 import com.lcstore.app.domain.repository.SearchHistoryRepository
 import com.lcstore.app.domain.repository.TranslationRepository
 import com.lcstore.app.domain.repository.TranslationSettings
+import com.lcstore.app.install.InstallerCheckResult
+import com.lcstore.app.install.InstallerPermissionChecker
 import com.lcstore.app.ui.model.SourceCatalog
 import com.lcstore.app.ui.theme.ThemeMode
 import kotlinx.coroutines.CancellationException
@@ -42,7 +51,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** Aggregated search result grouping identical packageName across multiple app markets. */
 data class AggregatedSearchResult(
     val primary: MarketAppInfo,
     val variants: List<MarketAppInfo>,
@@ -55,8 +63,24 @@ data class DiscoverUiState(
     val error: String? = null,
 )
 
+data class CategoryUiState(
+    val source: AppSource = AppSource.XIAOMI,
+    val category: AppCategory = AppCategory.APPS,
+    val appSubCategory: AppSubCategory = AppSubCategory.TOOLS,
+    val gameSubCategory: GameSubCategory = GameSubCategory.ALL,
+    val dynamicOptions: List<CategoryOption> = emptyList(),
+    val selectedOptionId: String? = null,
+    val apps: List<MarketAppInfo> = emptyList(),
+    val currentPage: Int = 0,
+    val hasMore: Boolean = true,
+    val isLoading: Boolean = false,
+    val isLoadingMore: Boolean = false,
+    val error: String? = null,
+)
+
 data class SearchUiState(
     val query: String = "",
+    val isSearchActive: Boolean = false,
     val selectedSources: Set<AppSource> = SourceCatalog.defaultMultiSearch,
     val results: List<AggregatedSearchResult> = emptyList(),
     val history: List<String> = emptyList(),
@@ -75,10 +99,11 @@ data class OpenSourceUiState(
     val isLoading: Boolean = false,
     val isLoadingMore: Boolean = false,
     val error: String? = null,
+    val isRateLimited: Boolean = false,
 )
 
-data class HubUiState(
-    val updateSources: Set<AppSource> = setOf(AppSource.XIAOMI, AppSource.WANDOUJIA, AppSource.FDROID),
+data class MineUiState(
+    val updateSources: Set<AppSource> = setOf(AppSource.XIAOMI, AppSource.WANDOUJIA, AppSource.FDROID, AppSource.LSPOSED),
     val updates: List<MarketAppInfo> = emptyList(),
     val isCheckingUpdates: Boolean = false,
     val updateError: String? = null,
@@ -93,6 +118,7 @@ data class DetailUiState(
     val error: String? = null,
     val historySource: AppSource = AppSource.WANDOUJIA,
     val historicalVersions: List<HistoricalVersion> = emptyList(),
+    val githubReleases: List<GithubRelease> = emptyList(),
     val isLoadingHistory: Boolean = false,
     val historyError: String? = null,
     val comments: List<AppComment> = emptyList(),
@@ -102,6 +128,20 @@ data class DetailUiState(
     val showOriginalText: Boolean = false,
     val isTranslating: Boolean = false,
     val isFavorite: Boolean = false,
+)
+
+data class GithubLoginUiState(
+    val deviceStart: DeviceLoginStart? = null,
+    val waitingSeconds: Int = 0,
+    val isStarting: Boolean = false,
+    val error: String? = null,
+    val quota: Pair<Int, Int>? = null,
+)
+
+data class InstallerAlertState(
+    val title: String,
+    val message: String,
+    val actionType: String = "none", // "unknown_sources", "shizuku", "none"
 )
 
 data class SettingsUiState(
@@ -116,6 +156,8 @@ data class SettingsUiState(
 class LCStoreViewModel(
     private val context: Context,
     private val marketSource: MarketSourceRepository,
+    private val githubRepo: GithubRepository,
+    private val releaseTokenRepo: ReleaseTokenRepository,
     private val downloads: DownloadRepository,
     private val favoritesRepo: FavoritesRepository,
     private val installedRepo: InstalledPackagesRepository,
@@ -127,14 +169,17 @@ class LCStoreViewModel(
     private val _discover = MutableStateFlow(DiscoverUiState())
     val discover: StateFlow<DiscoverUiState> = _discover.asStateFlow()
 
+    private val _category = MutableStateFlow(CategoryUiState())
+    val category: StateFlow<CategoryUiState> = _category.asStateFlow()
+
     private val _search = MutableStateFlow(SearchUiState())
     val search: StateFlow<SearchUiState> = _search.asStateFlow()
 
     private val _openSource = MutableStateFlow(OpenSourceUiState())
     val openSource: StateFlow<OpenSourceUiState> = _openSource.asStateFlow()
 
-    private val _hub = MutableStateFlow(HubUiState())
-    val hub: StateFlow<HubUiState> = _hub.asStateFlow()
+    private val _mine = MutableStateFlow(MineUiState())
+    val mine: StateFlow<MineUiState> = _mine.asStateFlow()
 
     private val _detail = MutableStateFlow(DetailUiState())
     val detail: StateFlow<DetailUiState> = _detail.asStateFlow()
@@ -142,48 +187,50 @@ class LCStoreViewModel(
     private val _settings = MutableStateFlow(SettingsUiState())
     val settings: StateFlow<SettingsUiState> = _settings.asStateFlow()
 
+    private val _githubLogin = MutableStateFlow(GithubLoginUiState())
+    val githubLogin: StateFlow<GithubLoginUiState> = _githubLogin.asStateFlow()
+
+    private val _installerAlert = MutableStateFlow<InstallerAlertState?>(null)
+    val installerAlert: StateFlow<InstallerAlertState?> = _installerAlert.asStateFlow()
+
     private val _toastMessage = MutableStateFlow<String?>(null)
     val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
 
     val downloadStates: StateFlow<Map<String, DownloadState>> = downloads.states
-
-    private val _localPermissionPrompt = MutableStateFlow<InstallUserAction?>(null)
     val pendingUserAction: StateFlow<InstallUserAction?> = downloads.pendingUserAction
-    val localPermissionPrompt: StateFlow<InstallUserAction?> = _localPermissionPrompt.asStateFlow()
-
-    fun consumePendingUserAction() {
-        _localPermissionPrompt.value = null
-        downloads.consumePendingUserAction()
-    }
-
-    private fun ensureInstallPermissionIfStandard(): Boolean {
-        if (_settings.value.installerMode != InstallerMode.STANDARD) return true
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
-            _localPermissionPrompt.value = InstallUserAction.GrantUnknownSourcesPermission
-            return false
-        }
-        return true
-    }
+    val githubTokenState: StateFlow<ReleaseTokenState> = releaseTokenRepo.state
 
     val favorites: StateFlow<List<FavoriteApp>> = favoritesRepo.favorites
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private var searchJob: Job? = null
     private var openSourceJob: Job? = null
+    private var categoryJob: Job? = null
     private var detailJob: Job? = null
     private var updateJob: Job? = null
+    private var githubLoginJob: Job? = null
 
     init {
         loadDiscoverFeed(AppSource.XIAOMI)
+        loadCategoryApps()
         loadSearchHistory()
         loadOpenSource(AppSource.GITHUB)
         loadSettings()
         loadInstalledApps()
         loadCachedUpdates()
+        refreshGithubQuota()
     }
 
     fun consumeToast() {
         _toastMessage.value = null
+    }
+
+    fun dismissInstallerAlert() {
+        _installerAlert.value = null
+    }
+
+    fun consumePendingUserAction() {
+        downloads.consumePendingUserAction()
     }
 
     private fun showToast(msg: String) {
@@ -205,7 +252,7 @@ class LCStoreViewModel(
         viewModelScope.launch {
             _discover.update { it.copy(activeFeedSource = source, isLoading = true, error = null) }
             runCatching {
-                marketSource.goldMiFeed(source, page = 0, pageSize = 12)
+                marketSource.goldMiFeed(source, page = 0, pageSize = 14)
             }.onSuccess { page ->
                 _discover.update { it.copy(items = page.items, isLoading = false, error = null) }
             }.onFailure { err ->
@@ -215,13 +262,147 @@ class LCStoreViewModel(
         }
     }
 
-    // ─── MULTI-SOURCE AGGREGATED SEARCH ────────────────────────────────────────
+    // ─── CATEGORIES & RANKINGS ─────────────────────────────────────────────────
+
+    fun selectCategorySource(source: AppSource) {
+        val nextCat = if (source == AppSource.TAPTAP) AppCategory.GAMES else _category.value.category
+        _category.update {
+            it.copy(
+                source = source,
+                category = nextCat,
+                dynamicOptions = emptyList(),
+                selectedOptionId = null,
+                apps = emptyList(),
+                currentPage = 0,
+            )
+        }
+        loadCategoryApps()
+    }
+
+    fun selectCategoryType(category: AppCategory) {
+        val src = if (category == AppCategory.APPS && _category.value.source == AppSource.TAPTAP) {
+            AppSource.XIAOMI
+        } else {
+            _category.value.source
+        }
+        _category.update {
+            it.copy(
+                source = src,
+                category = category,
+                dynamicOptions = emptyList(),
+                selectedOptionId = null,
+                apps = emptyList(),
+                currentPage = 0,
+            )
+        }
+        loadCategoryApps()
+    }
+
+    fun selectAppSubCategory(sub: AppSubCategory) {
+        _category.update { it.copy(appSubCategory = sub, currentPage = 0) }
+        loadCategoryApps()
+    }
+
+    fun selectGameSubCategory(sub: GameSubCategory) {
+        _category.update { it.copy(gameSubCategory = sub, currentPage = 0) }
+        loadCategoryApps()
+    }
+
+    fun selectCategoryOption(optionId: String) {
+        _category.update { it.copy(selectedOptionId = optionId, currentPage = 0) }
+        loadCategoryApps()
+    }
+
+    fun loadCategoryApps() {
+        categoryJob?.cancel()
+        categoryJob = viewModelScope.launch {
+            val st = _category.value
+            _category.update { it.copy(isLoading = true, error = null, currentPage = 0) }
+            runCatching {
+                when (st.source) {
+                    AppSource.XIAOMI -> {
+                        val page = marketSource.categoryApps(
+                            source = AppSource.XIAOMI,
+                            category = st.category,
+                            subCategory = st.appSubCategory,
+                            gameSubCategory = st.gameSubCategory,
+                            page = 0,
+                        )
+                        _category.update { it.copy(apps = page.items, hasMore = page.hasMore, isLoading = false) }
+                    }
+                    AppSource.HUAWEI -> {
+                        val page = marketSource.browseCategory(AppSource.HUAWEI, st.category, null, page = 0)
+                        _category.update { it.copy(apps = page.items, hasMore = page.hasMore, isLoading = false) }
+                    }
+                    AppSource.OPPO, AppSource.TAPTAP -> {
+                        var options = st.dynamicOptions
+                        if (options.isEmpty()) {
+                            options = marketSource.categoryOptions(st.source, st.category)
+                        }
+                        val optId = st.selectedOptionId ?: options.firstOrNull()?.id
+                        val page = marketSource.browseCategory(st.source, st.category, optId, page = 0)
+                        _category.update {
+                            it.copy(
+                                dynamicOptions = options,
+                                selectedOptionId = optId,
+                                apps = page.items,
+                                hasMore = page.hasMore,
+                                isLoading = false,
+                            )
+                        }
+                    }
+                    else -> {
+                        val page = marketSource.categoryApps(AppSource.XIAOMI, st.category, st.appSubCategory, st.gameSubCategory, 0)
+                        _category.update { it.copy(apps = page.items, hasMore = page.hasMore, isLoading = false) }
+                    }
+                }
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                _category.update { it.copy(isLoading = false, error = err.message ?: "加载分类榜单失败") }
+            }
+        }
+    }
+
+    fun loadMoreCategoryApps() {
+        val st = _category.value
+        if (st.isLoading || st.isLoadingMore || !st.hasMore) return
+        val nextPage = st.currentPage + 1
+        viewModelScope.launch {
+            _category.update { it.copy(isLoadingMore = true) }
+            runCatching {
+                val page = when (st.source) {
+                    AppSource.XIAOMI -> marketSource.categoryApps(
+                        AppSource.XIAOMI, st.category, st.appSubCategory, st.gameSubCategory, nextPage,
+                    )
+                    else -> marketSource.browseCategory(st.source, st.category, st.selectedOptionId, nextPage)
+                }
+                val merged = (st.apps + page.items).distinctBy { "${it.source.token}:${it.appId}:${it.packageName}" }
+                _category.update {
+                    it.copy(
+                        apps = merged,
+                        currentPage = nextPage,
+                        hasMore = page.hasMore && page.items.isNotEmpty(),
+                        isLoadingMore = false,
+                    )
+                }
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                _category.update { it.copy(isLoadingMore = false, hasMore = false) }
+            }
+        }
+    }
+
+    // ─── INLINE MULTI-SOURCE SEARCH ────────────────────────────────────────────
 
     private fun loadSearchHistory() {
         viewModelScope.launch {
             runCatching { searchHistoryRepo.load() }
                 .onSuccess { list -> _search.update { it.copy(history = list) } }
         }
+    }
+
+    fun setSearchActive(active: Boolean) {
+        _search.update { it.copy(isSearchActive = active) }
     }
 
     fun updateSearchQuery(query: String) {
@@ -231,24 +412,10 @@ class LCStoreViewModel(
     fun toggleSearchSource(source: AppSource) {
         _search.update { state ->
             val next = state.selectedSources.toMutableSet()
-            if (source in next && next.size > 1) {
-                next.remove(source)
-            } else {
-                next.add(source)
-            }
+            if (source in next && next.size > 1) next.remove(source) else next.add(source)
             state.copy(selectedSources = next)
         }
-        if (_search.value.query.isNotBlank()) {
-            performSearch(_search.value.query)
-        }
-    }
-
-    fun setSearchSources(sources: Set<AppSource>) {
-        if (sources.isEmpty()) return
-        _search.update { it.copy(selectedSources = sources) }
-        if (_search.value.query.isNotBlank()) {
-            performSearch(_search.value.query)
-        }
+        if (_search.value.query.isNotBlank()) performSearch(_search.value.query)
     }
 
     fun toggleFilterAds() {
@@ -265,7 +432,7 @@ class LCStoreViewModel(
     fun performSearch(rawQuery: String = _search.value.query) {
         val query = rawQuery.trim()
         if (query.isBlank()) return
-        _search.update { it.copy(query = query, isSearching = true, sourceErrors = emptyMap()) }
+        _search.update { it.copy(query = query, isSearchActive = true, isSearching = true, sourceErrors = emptyMap()) }
 
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
@@ -283,21 +450,13 @@ class LCStoreViewModel(
                             marketSource.search(source, query, page = 0).items
                         }.onFailure { err ->
                             if (err is CancellationException) throw err
-                            synchronized(errors) {
-                                errors[source] = err.message ?: "搜索失败"
-                            }
+                            synchronized(errors) { errors[source] = err.message ?: "搜索失败" }
                         }.getOrDefault(emptyList())
                     }
                 }.awaitAll().flatten()
             }
 
-            val filtered = if (_search.value.filterAds) {
-                rawApps.filterNot { it.isAd }
-            } else {
-                rawApps
-            }
-
-            // Group by packageName (preserving best-matched order)
+            val filtered = if (_search.value.filterAds) rawApps.filterNot { it.isAd } else rawApps
             val grouped = linkedMapOf<String, MutableList<MarketAppInfo>>()
             for (app in filtered) {
                 val key = app.packageName.ifBlank { "${app.source.token}:${app.appId}" }.lowercase()
@@ -312,17 +471,11 @@ class LCStoreViewModel(
                 AggregatedSearchResult(primary = primary, variants = deduped)
             }
 
-            _search.update {
-                it.copy(
-                    results = aggregated,
-                    isSearching = false,
-                    sourceErrors = errors,
-                )
-            }
+            _search.update { it.copy(results = aggregated, isSearching = false, sourceErrors = errors) }
         }
     }
 
-    // ─── OPEN SOURCE LAB ───────────────────────────────────────────────────────
+    // ─── OPEN SOURCE LAB (GitHub -> LSPosed -> F-Droid -> Izzy -> Codeberg -> Gitee) ──
 
     fun selectOpenSource(source: AppSource) {
         if (_openSource.value.activeSource == source &&
@@ -355,6 +508,7 @@ class LCStoreViewModel(
                     isLoading = true,
                     isLoadingMore = false,
                     error = null,
+                    isRateLimited = false,
                 )
             }
             runCatching {
@@ -377,8 +531,8 @@ class LCStoreViewModel(
                             )
                         }
                     }
-                    AppSource.CODEBERG, AppSource.GITEE -> {
-                        val page = marketSource.search(source, "android", page = 0)
+                    AppSource.LSPOSED, AppSource.FDROID, AppSource.IZZYONDROID -> {
+                        val page = marketSource.search(source, "*", page = 0)
                         _openSource.update {
                             it.copy(
                                 apps = page.items,
@@ -390,7 +544,7 @@ class LCStoreViewModel(
                         }
                     }
                     else -> {
-                        val page = marketSource.search(source, "e", page = 0)
+                        val page = marketSource.search(source, "android", page = 0)
                         _openSource.update {
                             it.copy(
                                 apps = page.items,
@@ -404,7 +558,22 @@ class LCStoreViewModel(
                 }
             }.onFailure { err ->
                 if (err is CancellationException) throw err
-                _openSource.update { it.copy(isLoading = false, error = err.message ?: "加载开源列表失败") }
+                val msg = err.message.orEmpty()
+                val limited = msg.contains("rate", ignoreCase = true) ||
+                    msg.contains("403") ||
+                    msg.contains("限流") ||
+                    msg.contains("额度")
+                _openSource.update {
+                    it.copy(
+                        isLoading = false,
+                        isRateLimited = limited,
+                        error = if (limited) {
+                            "GitHub 匿名接口已触发限流（60次/小时），登录 GitHub 账号即可提升至 5000次/小时"
+                        } else {
+                            msg.ifBlank { "加载失败，请检查网络或重试" }
+                        },
+                    )
+                }
             }
         }
     }
@@ -435,8 +604,8 @@ class LCStoreViewModel(
                             )
                         }
                     }
-                    AppSource.CODEBERG, AppSource.GITEE -> {
-                        val page = marketSource.search(current.activeSource, "android", page = nextPage)
+                    AppSource.LSPOSED, AppSource.FDROID, AppSource.IZZYONDROID -> {
+                        val page = marketSource.search(current.activeSource, "*", page = nextPage)
                         val merged = (current.apps + page.items).distinctBy { "${it.source.token}:${it.appId}:${it.packageName}" }
                         _openSource.update {
                             it.copy(
@@ -448,7 +617,7 @@ class LCStoreViewModel(
                         }
                     }
                     else -> {
-                        val page = marketSource.search(current.activeSource, "e", page = nextPage)
+                        val page = marketSource.search(current.activeSource, "android", page = nextPage)
                         val merged = (current.apps + page.items).distinctBy { "${it.source.token}:${it.appId}:${it.packageName}" }
                         _openSource.update {
                             it.copy(
@@ -467,37 +636,78 @@ class LCStoreViewModel(
         }
     }
 
-    // ─── HUB: UPDATES, DOWNLOADS, INSTALLED ────────────────────────────────────
+    // ─── GITHUB DEVICE LOGIN & PAT ─────────────────────────────────────────────
+
+    fun refreshGithubQuota() {
+        viewModelScope.launch {
+            val q = runCatching { releaseTokenRepo.quota() }.getOrNull()
+            _githubLogin.update { it.copy(quota = q) }
+        }
+    }
+
+    fun startGithubDeviceLogin() {
+        githubLoginJob?.cancel()
+        githubLoginJob = viewModelScope.launch {
+            _githubLogin.update { it.copy(isStarting = true, error = null, deviceStart = null, waitingSeconds = 0) }
+            runCatching {
+                val start = releaseTokenRepo.startDeviceLogin()
+                _githubLogin.update { it.copy(isStarting = false, deviceStart = start) }
+                val login = releaseTokenRepo.awaitDeviceApproval(start) { sec ->
+                    _githubLogin.update { it.copy(waitingSeconds = sec) }
+                }
+                _githubLogin.update { it.copy(deviceStart = null, waitingSeconds = 0, error = null) }
+                showToast("GitHub 登录成功：@$login（额度已提升至 5000次/小时）")
+                refreshGithubQuota()
+                if (_openSource.value.activeSource == AppSource.GITHUB) refreshOpenSource()
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                _githubLogin.update { it.copy(isStarting = false, deviceStart = null, error = err.message ?: "GitHub 登录失败") }
+            }
+        }
+    }
+
+    fun cancelGithubDeviceLogin() {
+        githubLoginJob?.cancel()
+        _githubLogin.update { it.copy(isStarting = false, deviceStart = null, waitingSeconds = 0, error = null) }
+    }
+
+    fun logoutGithub() {
+        viewModelScope.launch {
+            runCatching { releaseTokenRepo.logout() }
+            _githubLogin.update { it.copy(quota = null) }
+            showToast("已退出 GitHub 登录")
+            refreshGithubQuota()
+        }
+    }
+
+    // ─── MINE: UPDATES & INSTALLED ─────────────────────────────────────────────
 
     private fun loadCachedUpdates() {
         viewModelScope.launch {
             runCatching { marketSource.loadReconciledCachedUpdates() }
-                .onSuccess { list -> _hub.update { it.copy(updates = list) } }
+                .onSuccess { list -> _mine.update { it.copy(updates = list) } }
         }
     }
 
     fun loadInstalledApps() {
         viewModelScope.launch {
-            _hub.update { it.copy(isLoadingInstalled = true) }
+            _mine.update { it.copy(isLoadingInstalled = true) }
             runCatching { installedRepo.installed() }
                 .onSuccess { list ->
                     val sorted = list.filterNot { it.isSystemApp }.sortedBy { it.packageName }
-                    _hub.update { it.copy(installedApps = sorted, isLoadingInstalled = false) }
+                    _mine.update { it.copy(installedApps = sorted, isLoadingInstalled = false) }
                 }
-                .onFailure {
-                    _hub.update { it.copy(isLoadingInstalled = false) }
-                }
+                .onFailure { _mine.update { it.copy(isLoadingInstalled = false) } }
         }
     }
 
     fun checkUpdates() {
         updateJob?.cancel()
         updateJob = viewModelScope.launch {
-            _hub.update { it.copy(isCheckingUpdates = true, updateError = null) }
+            _mine.update { it.copy(isCheckingUpdates = true, updateError = null) }
             val merged = linkedMapOf<String, MarketAppInfo>()
-            val sources = _hub.value.updateSources.toList()
             var firstError: String? = null
-            for (source in sources) {
+            for (source in _mine.value.updateSources.toList()) {
                 runCatching {
                     marketSource.checkUpdatesFlow(source).collect { batch ->
                         for (item in batch) {
@@ -506,27 +716,25 @@ class LCStoreViewModel(
                                 merged[item.packageName] = item
                             }
                         }
-                        _hub.update { it.copy(updates = merged.values.toList()) }
+                        _mine.update { it.copy(updates = merged.values.toList()) }
                     }
                 }.onFailure { err ->
                     if (err is CancellationException) throw err
                     if (firstError == null) firstError = err.message
                 }
             }
-            _hub.update {
+            _mine.update {
                 it.copy(
                     isCheckingUpdates = false,
                     updateError = if (merged.isEmpty()) firstError else null,
                 )
             }
-            if (merged.isEmpty() && firstError == null) {
-                showToast("所有应用均已是最新版本")
-            }
+            if (merged.isEmpty() && firstError == null) showToast("所有应用均已是最新版本")
         }
     }
 
     fun toggleUpdateSource(source: AppSource) {
-        _hub.update { state ->
+        _mine.update { state ->
             val next = state.updateSources.toMutableSet()
             if (source in next && next.size > 1) next.remove(source) else next.add(source)
             state.copy(updateSources = next)
@@ -534,13 +742,13 @@ class LCStoreViewModel(
     }
 
     fun updateAllApps() {
-        val list = _hub.value.updates
+        val list = _mine.value.updates
         if (list.isEmpty()) return
         list.forEach { startDownload(it, isUpdate = true) }
-        showToast("已加入 ${list.size} 个更新任务到下载队列")
+        showToast("已加入 ${list.size} 个更新任务到下载中心")
     }
 
-    // ─── APP DETAIL ────────────────────────────────────────────────────────────
+    // ─── APP DETAIL & AUTO-TRANSLATE & HISTORICAL VERSIONS ─────────────────────
 
     fun openAppDetail(app: MarketAppInfo) {
         detailJob?.cancel()
@@ -550,7 +758,6 @@ class LCStoreViewModel(
             isFavorite = favorites.value.any { it.packageName == app.packageName && it.source == app.source },
         )
         detailJob = viewModelScope.launch {
-            // Try cache first for instant paint
             runCatching {
                 marketSource.cachedAppDetail(app.source, app.appId, app.packageName)
             }.getOrNull()?.let { cached ->
@@ -569,6 +776,23 @@ class LCStoreViewModel(
                 _detail.update { it.copy(isLoading = false, error = err.message ?: "加载应用详情失败") }
             }
         }
+    }
+
+    fun openGithubRepoDetail(entry: GithubRankingEntry) {
+        val placeholder = MarketAppInfo(
+            appId = entry.repository.hashCode().toLong().and(Long.MAX_VALUE).coerceAtLeast(1L),
+            packageName = "",
+            displayName = entry.name,
+            publisherName = entry.repository.substringBefore('/'),
+            versionName = "Release",
+            versionCode = 0L,
+            icon = entry.iconUrl,
+            apkSize = 0L,
+            ratingScore = 0.0,
+            openLink = entry.repoUrl,
+            source = AppSource.GITHUB,
+        )
+        openAppDetail(placeholder)
     }
 
     private fun isLikelyEnglish(text: String): Boolean {
@@ -595,12 +819,8 @@ class LCStoreViewModel(
         viewModelScope.launch {
             _detail.update { it.copy(isTranslating = true) }
             val settings = runCatching { translationRepo.settings.first() }.getOrDefault(TranslationSettings())
-            val tIntro = if (needIntro) {
-                runCatching { translationRepo.translate(intro, "zh-CN", settings) }.getOrNull()
-            } else null
-            val tLog = if (needLog) {
-                runCatching { translationRepo.translate(log, "zh-CN", settings) }.getOrNull()
-            } else null
+            val tIntro = if (needIntro) runCatching { translationRepo.translate(intro, "zh-CN", settings) }.getOrNull() else null
+            val tLog = if (needLog) runCatching { translationRepo.translate(log, "zh-CN", settings) }.getOrNull() else null
             _detail.update {
                 it.copy(
                     translatedIntro = tIntro ?: it.translatedIntro,
@@ -616,40 +836,63 @@ class LCStoreViewModel(
         _detail.update { it.copy(showOriginalText = !it.showOriginalText) }
     }
 
-    fun setAutoTranslateEnabled(enabled: Boolean) {
-        _settings.update { it.copy(autoTranslateEnabled = enabled) }
-    }
-
-    fun openGithubRepoDetail(entry: GithubRankingEntry) {
-        val placeholder = MarketAppInfo(
-            appId = entry.repository.hashCode().toLong().and(Long.MAX_VALUE).coerceAtLeast(1L),
-            packageName = "",
-            displayName = entry.name,
-            publisherName = entry.repository.substringBefore('/'),
-            versionName = "Release",
-            versionCode = 0L,
-            icon = entry.iconUrl,
-            apkSize = 0L,
-            ratingScore = 0.0,
-            openLink = entry.repoUrl,
-            source = AppSource.GITHUB,
-        )
-        openAppDetail(placeholder)
+    fun translateIntroduction() {
+        val intro = _detail.value.detail?.introduction?.takeIf { it.isNotBlank() } ?: return
+        viewModelScope.launch {
+            _detail.update { it.copy(isTranslating = true) }
+            runCatching {
+                val settings = runCatching { translationRepo.settings.first() }.getOrDefault(TranslationSettings())
+                translationRepo.translate(intro, "zh-CN", settings)
+            }.onSuccess { translated ->
+                _detail.update { it.copy(translatedIntro = translated, showOriginalText = false, isTranslating = false) }
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                _detail.update { it.copy(isTranslating = false) }
+                showToast("翻译失败：${err.message ?: "请检查网络"}")
+            }
+        }
     }
 
     fun loadHistoricalVersions(source: AppSource? = null) {
         val app = _detail.value.app ?: return
-        val preferred = source ?: if (app.source.capabilities.supportsHistoricalVersions) {
-            app.source
-        } else {
-            AppSource.WANDOUJIA
-        }
+        val preferred = source ?: if (app.source.capabilities.supportsHistoricalVersions) app.source else AppSource.WANDOUJIA
         viewModelScope.launch {
-            _detail.update { it.copy(historySource = preferred, isLoadingHistory = true, historyError = null) }
+            _detail.update {
+                it.copy(
+                    historySource = preferred,
+                    isLoadingHistory = true,
+                    historyError = null,
+                    githubReleases = emptyList(),
+                )
+            }
+
+            // GitHub repos use GithubRepository.releases() for full historical releases!
+            if (preferred == AppSource.GITHUB || (source == null && app.source == AppSource.GITHUB)) {
+                runCatching { githubRepo.releases(app, page = 0) }
+                    .onSuccess { page ->
+                        _detail.update {
+                            it.copy(
+                                historySource = AppSource.GITHUB,
+                                githubReleases = page.releases,
+                                isLoadingHistory = false,
+                                historyError = if (page.releases.isEmpty()) "该 GitHub 仓库暂无历史 Release" else null,
+                            )
+                        }
+                    }
+                    .onFailure { err ->
+                        if (err is CancellationException) throw err
+                        _detail.update {
+                            it.copy(
+                                historySource = AppSource.GITHUB,
+                                isLoadingHistory = false,
+                                historyError = err.message ?: "拉取 GitHub 历史 Release 失败",
+                            )
+                        }
+                    }
+                return@launch
+            }
 
             suspend fun querySource(target: AppSource): List<HistoricalVersion> {
-                // Critical: when querying a different store than app.source, pass appId = 0L
-                // so MarketSourceRepositoryImpl resolves the real target-store appId by packageName!
                 val resolvedAppId = if (target == app.source) app.appId else 0L
                 return marketSource.historicalVersions(target, resolvedAppId, app.packageName, offset = 0).items
             }
@@ -678,7 +921,6 @@ class LCStoreViewModel(
                         }
                     }
             } else {
-                // Auto-try preferred source, then fallback to Wandoujia / HAIS / AppChina
                 val candidates = listOf(preferred, AppSource.WANDOUJIA, AppSource.HAIS, AppSource.APPCHINA).distinct()
                 var foundSource = preferred
                 var foundList = emptyList<HistoricalVersion>()
@@ -702,36 +944,33 @@ class LCStoreViewModel(
         }
     }
 
+    fun downloadGithubRelease(release: GithubRelease, assetName: String? = null) {
+        val app = _detail.value.app ?: return
+        viewModelScope.launch {
+            if (!verifyCurrentInstallerReady()) return@launch
+            runCatching {
+                githubRepo.downloadMeta(app, release, assetName)
+            }.onSuccess { meta ->
+                downloads.start(meta, installAfterDownload = true)
+                showToast("开始下载 ${release.tagName}")
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                showToast("获取 Release APK 失败：${err.message ?: "无匹配 APK"}")
+            }
+        }
+    }
+
     fun loadComments(source: AppSource? = null) {
         val app = _detail.value.app ?: return
         val targetSource = source ?: if (app.source.capabilities.supportsComments) app.source else AppSource.XIAOMI
         viewModelScope.launch {
             _detail.update { it.copy(isLoadingComments = true) }
-            runCatching {
-                marketSource.appComments(targetSource, app)
-            }.onSuccess { res ->
-                _detail.update { it.copy(comments = res.items, isLoadingComments = false) }
-            }.onFailure { err ->
-                if (err is CancellationException) throw err
-                _detail.update { it.copy(isLoadingComments = false) }
-            }
-        }
-    }
-
-    fun translateIntroduction() {
-        val intro = _detail.value.detail?.introduction?.takeIf { it.isNotBlank() } ?: return
-        viewModelScope.launch {
-            _detail.update { it.copy(isTranslating = true) }
-            runCatching {
-                val settings = runCatching { translationRepo.settings.first() }.getOrDefault(TranslationSettings())
-                translationRepo.translate(intro, "zh-CN", settings)
-            }.onSuccess { translated ->
-                _detail.update { it.copy(translatedIntro = translated, isTranslating = false) }
-            }.onFailure { err ->
-                if (err is CancellationException) throw err
-                _detail.update { it.copy(isTranslating = false) }
-                showToast("翻译失败：${err.message ?: "请检查网络"}")
-            }
+            runCatching { marketSource.appComments(targetSource, app) }
+                .onSuccess { res -> _detail.update { it.copy(comments = res.items, isLoadingComments = false) } }
+                .onFailure { err ->
+                    if (err is CancellationException) throw err
+                    _detail.update { it.copy(isLoadingComments = false) }
+                }
         }
     }
 
@@ -753,20 +992,49 @@ class LCStoreViewModel(
         }
     }
 
-    // ─── DOWNLOAD & INSTALL ────────────────────────────────────────────────────
+    // ─── INSTALLER PERMISSION CHECKS + DOWNLOAD ────────────────────────────────
+
+    private suspend fun verifyCurrentInstallerReady(): Boolean {
+        val mode = _settings.value.installerMode
+        return when (val check = InstallerPermissionChecker.check(context, mode)) {
+            InstallerCheckResult.Ready -> true
+            InstallerCheckResult.NeedsUnknownSources -> {
+                _installerAlert.value = InstallerAlertState(
+                    title = "需要授予「安装未知应用」权限",
+                    message = "当前使用系统标准安装，请先在系统设置中允许 LC Store 安装未知应用，授权后即可继续下载安装。",
+                    actionType = "unknown_sources",
+                )
+                false
+            }
+            InstallerCheckResult.NeedsShizukuGrant -> {
+                InstallerPermissionChecker.requestShizukuPermission()
+                _installerAlert.value = InstallerAlertState(
+                    title = "请授予 Shizuku 权限",
+                    message = "已向 Shizuku 发起授权请求，请在弹窗中点击「始终允许」后重试。",
+                    actionType = "shizuku",
+                )
+                false
+            }
+            is InstallerCheckResult.Unavailable -> {
+                _installerAlert.value = InstallerAlertState(
+                    title = check.title,
+                    message = check.reason,
+                    actionType = "none",
+                )
+                false
+            }
+        }
+    }
 
     fun startDownload(app: MarketAppInfo, isUpdate: Boolean = false) {
-        if (!ensureInstallPermissionIfStandard()) return
         viewModelScope.launch {
+            if (!verifyCurrentInstallerReady()) return@launch
             runCatching {
-                if (isUpdate) {
-                    marketSource.downloadUpdateMeta(app.source, app)
-                } else {
-                    marketSource.downloadMeta(app.source, app)
-                }
+                if (isUpdate) marketSource.downloadUpdateMeta(app.source, app)
+                else marketSource.downloadMeta(app.source, app)
             }.onSuccess { meta ->
                 downloads.start(meta, installAfterDownload = true)
-                showToast("开始下载 ${app.displayName}")
+                showToast("已开始下载 ${app.displayName}")
             }.onFailure { err ->
                 if (err is CancellationException) throw err
                 showToast("获取下载链接失败：${err.message ?: "请稍后重试"}")
@@ -775,32 +1043,29 @@ class LCStoreViewModel(
     }
 
     fun downloadHistoricalVersion(source: AppSource, version: HistoricalVersion) {
-        if (!ensureInstallPermissionIfStandard()) return
         viewModelScope.launch {
-            runCatching {
-                marketSource.historicalDownloadMeta(source, version)
-            }.onSuccess { meta ->
-                downloads.start(meta, installAfterDownload = true)
-                showToast("开始下载历史版本 v${version.versionName}")
-            }.onFailure { err ->
-                if (err is CancellationException) throw err
-                showToast("获取历史版本链接失败：${err.message ?: "暂不可用"}")
-            }
+            if (!verifyCurrentInstallerReady()) return@launch
+            runCatching { marketSource.historicalDownloadMeta(source, version) }
+                .onSuccess { meta ->
+                    downloads.start(meta, installAfterDownload = true)
+                    showToast("开始下载历史版本 v${version.versionName}")
+                }
+                .onFailure { err ->
+                    if (err is CancellationException) throw err
+                    showToast("获取历史版本链接失败：${err.message ?: "暂不可用"}")
+                }
         }
     }
 
     fun installDownloaded(packageName: String) {
-        if (!ensureInstallPermissionIfStandard()) return
-        downloads.install(packageName)
+        viewModelScope.launch {
+            if (!verifyCurrentInstallerReady()) return@launch
+            downloads.install(packageName)
+        }
     }
 
-    fun cancelDownload(packageName: String) {
-        downloads.cancel(packageName)
-    }
-
-    fun clearDownload(packageName: String) {
-        downloads.clear(packageName)
-    }
+    fun cancelDownload(packageName: String) = downloads.cancel(packageName)
+    fun clearDownload(packageName: String) = downloads.clear(packageName)
 
     fun launchInstalledApp(packageName: String) {
         val intent = context.packageManager.getLaunchIntentForPackage(packageName)
@@ -812,7 +1077,7 @@ class LCStoreViewModel(
         }
     }
 
-    // ─── SETTINGS ──────────────────────────────────────────────────────────────
+    // ─── SETTINGS (WITH REAL PERMISSION CHECKS ON INSTALLER SWITCH!) ───────────
 
     private fun loadSettings() {
         viewModelScope.launch {
@@ -820,28 +1085,46 @@ class LCStoreViewModel(
             val save = runCatching { installerPrefs.saveToDownloads() }.getOrDefault(false)
             val delta = runCatching { installerPrefs.deltaUpdateEnabled() }.getOrDefault(true)
             _settings.update {
-                it.copy(
-                    installerMode = mode,
-                    saveToDownloads = save,
-                    deltaUpdateEnabled = delta,
-                )
+                it.copy(installerMode = mode, saveToDownloads = save, deltaUpdateEnabled = delta)
             }
         }
     }
 
-    fun setThemeMode(mode: ThemeMode) {
-        _settings.update { it.copy(themeMode = mode) }
-    }
-
-    fun setAmoledBlack(enabled: Boolean) {
-        _settings.update { it.copy(amoledBlack = enabled) }
-    }
+    fun setThemeMode(mode: ThemeMode) = _settings.update { it.copy(themeMode = mode) }
+    fun setAmoledBlack(enabled: Boolean) = _settings.update { it.copy(amoledBlack = enabled) }
+    fun setAutoTranslateEnabled(enabled: Boolean) = _settings.update { it.copy(autoTranslateEnabled = enabled) }
 
     fun setInstallerMode(mode: InstallerMode) {
         viewModelScope.launch {
-            runCatching { installerPrefs.setMode(mode) }
-            _settings.update { it.copy(installerMode = mode) }
-            showToast("安装器已切换为 ${mode.name}")
+            when (val check = InstallerPermissionChecker.check(context, mode)) {
+                InstallerCheckResult.Ready -> {
+                    runCatching { installerPrefs.setMode(mode) }
+                    _settings.update { it.copy(installerMode = mode) }
+                    showToast("已切换并验证安装器：${mode.name}")
+                }
+                InstallerCheckResult.NeedsUnknownSources -> {
+                    _installerAlert.value = InstallerAlertState(
+                        title = "请先授予「安装未知应用」权限",
+                        message = "系统标准安装需要允许 LC Store 安装未知应用。前往系统设置开启后再切换。",
+                        actionType = "unknown_sources",
+                    )
+                }
+                InstallerCheckResult.NeedsShizukuGrant -> {
+                    InstallerPermissionChecker.requestShizukuPermission()
+                    _installerAlert.value = InstallerAlertState(
+                        title = "等待 Shizuku 授权",
+                        message = "检测到 Shizuku 服务正在运行，但尚未对 LC Store 授权。请在弹出的 Shizuku 窗口中点击「始终允许」，然后再次点击切换。",
+                        actionType = "shizuku",
+                    )
+                }
+                is InstallerCheckResult.Unavailable -> {
+                    _installerAlert.value = InstallerAlertState(
+                        title = check.title,
+                        message = check.reason,
+                        actionType = "none",
+                    )
+                }
+            }
         }
     }
 

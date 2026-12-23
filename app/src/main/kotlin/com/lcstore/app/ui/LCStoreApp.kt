@@ -10,9 +10,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.SnackbarHost
@@ -38,10 +39,10 @@ import com.lcstore.app.ui.components.FloatingLiquidGlassDock
 import com.lcstore.app.ui.components.NavTabItem
 import com.lcstore.app.ui.screens.AboutScreen
 import com.lcstore.app.ui.screens.AppDetailScreen
+import com.lcstore.app.ui.screens.CategoryScreen
 import com.lcstore.app.ui.screens.DiscoverScreen
 import com.lcstore.app.ui.screens.HubScreen
 import com.lcstore.app.ui.screens.OpenSourceScreen
-import com.lcstore.app.ui.screens.SearchScreen
 import com.lcstore.app.ui.screens.SettingsScreen
 import com.lcstore.app.ui.theme.LCStoreTheme
 import com.lcstore.app.ui.viewmodel.LCStoreViewModel
@@ -51,14 +52,14 @@ import org.koin.androidx.compose.koinViewModel
 
 private object Routes {
     const val DISCOVER = "discover"
+    const val CATEGORY = "category"
     const val OPEN_SOURCE = "open_source"
+    const val SETTINGS = "settings"
     const val MINE = "mine"
 }
 
 private enum class OverlayPage {
-    SEARCH,
     DETAIL,
-    SETTINGS,
     ABOUT,
 }
 
@@ -68,18 +69,19 @@ fun LCStoreApp(
 ) {
     val context = LocalContext.current
     val discoverState by viewModel.discover.collectAsStateWithLifecycle()
+    val categoryState by viewModel.category.collectAsStateWithLifecycle()
     val searchState by viewModel.search.collectAsStateWithLifecycle()
     val openSourceState by viewModel.openSource.collectAsStateWithLifecycle()
-    val hubState by viewModel.hub.collectAsStateWithLifecycle()
+    val mineState by viewModel.mine.collectAsStateWithLifecycle()
     val detailState by viewModel.detail.collectAsStateWithLifecycle()
     val settingsState by viewModel.settings.collectAsStateWithLifecycle()
+    val githubToken by viewModel.githubTokenState.collectAsStateWithLifecycle()
+    val githubLogin by viewModel.githubLogin.collectAsStateWithLifecycle()
     val downloadStates by viewModel.downloadStates.collectAsStateWithLifecycle()
     val favorites by viewModel.favorites.collectAsStateWithLifecycle()
     val toastMessage by viewModel.toastMessage.collectAsStateWithLifecycle()
     val repoPendingAction by viewModel.pendingUserAction.collectAsStateWithLifecycle()
-    val localPendingAction by viewModel.localPermissionPrompt.collectAsStateWithLifecycle()
-
-    val activePermissionAction = localPendingAction ?: repoPendingAction
+    val installerAlert by viewModel.installerAlert.collectAsStateWithLifecycle()
 
     var selectedTab by rememberSaveable { mutableStateOf(Routes.DISCOVER) }
     val overlayStack = remember { mutableStateListOf<OverlayPage>() }
@@ -92,8 +94,12 @@ fun LCStoreApp(
         viewModel.consumeToast()
     }
 
-    BackHandler(enabled = overlayStack.isNotEmpty()) {
-        overlayStack.removeAt(overlayStack.lastIndex)
+    BackHandler(enabled = overlayStack.isNotEmpty() || (selectedTab == Routes.DISCOVER && searchState.isSearchActive)) {
+        if (overlayStack.isNotEmpty()) {
+            overlayStack.removeAt(overlayStack.lastIndex)
+        } else if (selectedTab == Routes.DISCOVER && searchState.isSearchActive) {
+            viewModel.setSearchActive(false)
+        }
     }
 
     fun popOverlay() {
@@ -107,10 +113,7 @@ fun LCStoreApp(
 
     fun openUnknownSourcesSettings() {
         val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Intent(
-                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                Uri.parse("package:${context.packageName}"),
-            )
+            Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
         } else {
             Intent(Settings.ACTION_SECURITY_SETTINGS)
         }.apply {
@@ -120,14 +123,11 @@ fun LCStoreApp(
     }
 
     val navTabs = listOf(
-        NavTabItem(Routes.DISCOVER, "发现", Icons.Rounded.AutoAwesome),
+        NavTabItem(Routes.DISCOVER, "推荐", Icons.Rounded.AutoAwesome),
+        NavTabItem(Routes.CATEGORY, "分类", Icons.Rounded.Category),
         NavTabItem(Routes.OPEN_SOURCE, "开源", Icons.Rounded.Code),
-        NavTabItem(
-            Routes.MINE,
-            "我的",
-            Icons.Rounded.Person,
-            badgeCount = hubState.updates.size + downloadStates.size,
-        ),
+        NavTabItem(Routes.SETTINGS, "设置", Icons.Rounded.Settings, badgeCount = downloadStates.size),
+        NavTabItem(Routes.MINE, "我的", Icons.Rounded.Person, badgeCount = mineState.updates.size),
     )
 
     LCStoreTheme(
@@ -135,29 +135,15 @@ fun LCStoreApp(
         amoledBlack = settingsState.amoledBlack,
     ) {
         val currentOverlay = overlayStack.lastOrNull()
+        val showBottomDock = currentOverlay == null && !(selectedTab == Routes.DISCOVER && searchState.isSearchActive)
 
         Box(modifier = Modifier.fillMaxSize()) {
-            // Main Content Layer (acts as live blur source for the floating glass dock)
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .hazeSource(state = hazeState),
             ) {
                 when (currentOverlay) {
-                    OverlayPage.SEARCH -> {
-                        SearchScreen(
-                            state = searchState,
-                            onBack = ::popOverlay,
-                            onQueryChange = viewModel::updateSearchQuery,
-                            onSearch = viewModel::performSearch,
-                            onToggleSource = viewModel::toggleSearchSource,
-                            onToggleFilterAds = viewModel::toggleFilterAds,
-                            onClearHistory = viewModel::clearSearchHistory,
-                            onOpenAppDetail = ::openDetail,
-                            onDownloadApp = { viewModel.startDownload(it) },
-                        )
-                    }
-
                     OverlayPage.DETAIL -> {
                         val pkg = detailState.app?.packageName.orEmpty()
                         AppDetailScreen(
@@ -170,23 +156,10 @@ fun LCStoreApp(
                             onLaunchApp = viewModel::launchInstalledApp,
                             onLoadHistory = viewModel::loadHistoricalVersions,
                             onDownloadHistory = viewModel::downloadHistoricalVersion,
+                            onDownloadGithubRelease = viewModel::downloadGithubRelease,
                             onLoadComments = viewModel::loadComments,
                             onTranslateIntro = viewModel::translateIntroduction,
                             onToggleShowOriginal = viewModel::toggleShowOriginalText,
-                        )
-                    }
-
-                    OverlayPage.SETTINGS -> {
-                        SettingsScreen(
-                            state = settingsState,
-                            onBack = ::popOverlay,
-                            onOpenAbout = { overlayStack.add(OverlayPage.ABOUT) },
-                            onSetThemeMode = viewModel::setThemeMode,
-                            onSetAmoledBlack = viewModel::setAmoledBlack,
-                            onSetAutoTranslate = viewModel::setAutoTranslateEnabled,
-                            onSetInstallerMode = viewModel::setInstallerMode,
-                            onSetSaveToDownloads = viewModel::setSaveToDownloads,
-                            onSetDeltaUpdate = viewModel::setDeltaUpdateEnabled,
                         )
                     }
 
@@ -198,19 +171,43 @@ fun LCStoreApp(
                         when (selectedTab) {
                             Routes.DISCOVER -> DiscoverScreen(
                                 state = discoverState,
+                                searchState = searchState,
                                 onSelectSource = viewModel::selectDiscoverSource,
                                 onRefresh = viewModel::refreshDiscover,
-                                onOpenSettings = { overlayStack.add(OverlayPage.SETTINGS) },
+                                onSearchActiveChange = viewModel::setSearchActive,
+                                onQueryChange = viewModel::updateSearchQuery,
+                                onSearch = viewModel::performSearch,
+                                onToggleSearchSource = viewModel::toggleSearchSource,
+                                onToggleFilterAds = viewModel::toggleFilterAds,
+                                onClearHistory = viewModel::clearSearchHistory,
+                                onOpenAppDetail = ::openDetail,
+                                onDownloadApp = { viewModel.startDownload(it) },
+                            )
+
+                            Routes.CATEGORY -> CategoryScreen(
+                                state = categoryState,
+                                onSelectSource = viewModel::selectCategorySource,
+                                onSelectCategory = viewModel::selectCategoryType,
+                                onSelectAppSub = viewModel::selectAppSubCategory,
+                                onSelectGameSub = viewModel::selectGameSubCategory,
+                                onSelectOption = viewModel::selectCategoryOption,
+                                onRefresh = viewModel::loadCategoryApps,
+                                onLoadMore = viewModel::loadMoreCategoryApps,
                                 onOpenAppDetail = ::openDetail,
                                 onDownloadApp = { viewModel.startDownload(it) },
                             )
 
                             Routes.OPEN_SOURCE -> OpenSourceScreen(
                                 state = openSourceState,
+                                isGithubLoggedIn = githubToken.loggedIn,
                                 onSelectSource = viewModel::selectOpenSource,
                                 onToggleGithubSort = viewModel::toggleGithubSort,
                                 onRefresh = viewModel::refreshOpenSource,
                                 onLoadMore = viewModel::loadMoreOpenSource,
+                                onOpenGithubLogin = {
+                                    selectedTab = Routes.SETTINGS
+                                    viewModel.startGithubDeviceLogin()
+                                },
                                 onOpenGithubRepo = { entry ->
                                     viewModel.openGithubRepoDetail(entry)
                                     overlayStack.add(OverlayPage.DETAIL)
@@ -219,17 +216,33 @@ fun LCStoreApp(
                                 onDownloadApp = { viewModel.startDownload(it) },
                             )
 
-                            Routes.MINE -> HubScreen(
-                                state = hubState,
+                            Routes.SETTINGS -> SettingsScreen(
+                                state = settingsState,
                                 downloads = downloadStates,
+                                githubToken = githubToken,
+                                githubLogin = githubLogin,
+                                onInstallDownloaded = viewModel::installDownloaded,
+                                onCancelDownload = viewModel::cancelDownload,
+                                onClearDownload = viewModel::clearDownload,
+                                onStartGithubLogin = viewModel::startGithubDeviceLogin,
+                                onCancelGithubLogin = viewModel::cancelGithubDeviceLogin,
+                                onLogoutGithub = viewModel::logoutGithub,
+                                onOpenAbout = { overlayStack.add(OverlayPage.ABOUT) },
+                                onSetThemeMode = viewModel::setThemeMode,
+                                onSetAmoledBlack = viewModel::setAmoledBlack,
+                                onSetAutoTranslate = viewModel::setAutoTranslateEnabled,
+                                onSetInstallerMode = viewModel::setInstallerMode,
+                                onSetSaveToDownloads = viewModel::setSaveToDownloads,
+                                onSetDeltaUpdate = viewModel::setDeltaUpdateEnabled,
+                            )
+
+                            Routes.MINE -> HubScreen(
+                                state = mineState,
                                 favorites = favorites,
                                 onCheckUpdates = viewModel::checkUpdates,
                                 onUpdateAll = viewModel::updateAllApps,
                                 onToggleUpdateSource = viewModel::toggleUpdateSource,
                                 onDownloadUpdate = { viewModel.startDownload(it, isUpdate = true) },
-                                onInstallDownloaded = viewModel::installDownloaded,
-                                onCancelDownload = viewModel::cancelDownload,
-                                onClearDownload = viewModel::clearDownload,
                                 onOpenAppDetail = ::openDetail,
                                 onOpenFavorite = { fav ->
                                     openDetail(
@@ -248,23 +261,18 @@ fun LCStoreApp(
                                         ),
                                     )
                                 },
-                                onOpenSettings = { overlayStack.add(OverlayPage.SETTINGS) },
-                                onOpenAbout = { overlayStack.add(OverlayPage.ABOUT) },
                             )
                         }
                     }
                 }
             }
 
-            // Real Frosted Glass Split Floating Bottom Dock (iOS 26 Liquid Glass Style)
-            if (currentOverlay == null) {
+            if (showBottomDock) {
                 FloatingLiquidGlassDock(
                     items = navTabs,
                     selectedRoute = selectedTab,
                     hazeState = hazeState,
-                    searchIcon = Icons.Rounded.Search,
                     onSelect = { selectedTab = it },
-                    onOpenSearch = { overlayStack.add(OverlayPage.SEARCH) },
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
             }
@@ -273,19 +281,49 @@ fun LCStoreApp(
                 hostState = snackbarHostState,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = if (currentOverlay == null) 94.dp else 20.dp),
+                    .padding(bottom = if (showBottomDock) 92.dp else 20.dp),
             )
         }
 
-        // Native Chinese Permission & Install Error Dialog
-        when (val action = activePermissionAction) {
+        // Real Installer Permission / Environment Check Alert
+        installerAlert?.let { alert ->
+            AlertDialog(
+                onDismissRequest = { viewModel.dismissInstallerAlert() },
+                title = { Text(alert.title) },
+                text = { Text(alert.message) },
+                confirmButton = {
+                    if (alert.actionType == "unknown_sources") {
+                        Button(
+                            onClick = {
+                                viewModel.dismissInstallerAlert()
+                                openUnknownSourcesSettings()
+                            },
+                        ) {
+                            Text("前往系统设置开启")
+                        }
+                    } else {
+                        Button(onClick = { viewModel.dismissInstallerAlert() }) {
+                            Text("知道了")
+                        }
+                    }
+                },
+                dismissButton = {
+                    if (alert.actionType == "unknown_sources") {
+                        TextButton(onClick = { viewModel.dismissInstallerAlert() }) {
+                            Text("取消")
+                        }
+                    }
+                },
+            )
+        }
+
+        // Repository-emitted install user actions
+        when (val action = repoPendingAction) {
             InstallUserAction.GrantUnknownSourcesPermission -> {
                 AlertDialog(
                     onDismissRequest = { viewModel.consumePendingUserAction() },
                     title = { Text("需要授予「安装未知应用」权限") },
-                    text = {
-                        Text("LC Store 需要获得系统「安装未知应用」权限后，才能为您安装下载的 APK 与开源模块。请点击下方按钮前往系统设置开启，开启后返回即可继续安装。")
-                    },
+                    text = { Text("请前往系统设置允许 LC Store 安装未知应用，授权后即可完成安装。") },
                     confirmButton = {
                         Button(
                             onClick = {
@@ -293,53 +331,31 @@ fun LCStoreApp(
                                 openUnknownSourcesSettings()
                             },
                         ) {
-                            Text("前往系统设置开启")
+                            Text("前往授权")
                         }
                     },
                     dismissButton = {
                         TextButton(onClick = { viewModel.consumePendingUserAction() }) {
-                            Text("暂不开启")
+                            Text("取消")
                         }
                     },
                 )
             }
-
             is InstallUserAction.InstallationFailed -> {
-                val localizedMsg = if (action.message.contains("install unknown apps", ignoreCase = true)) {
+                val msg = if (action.message.contains("install unknown apps", true)) {
                     "尚未开启「安装未知应用」权限，请先前往系统设置授予 LC Store 安装权限。"
                 } else {
-                    action.message.ifBlank { "安装过程中发生未知错误，请稍后重试。" }
+                    action.message.ifBlank { "安装失败，请稍后重试。" }
                 }
                 AlertDialog(
                     onDismissRequest = { viewModel.consumePendingUserAction() },
                     title = { Text("安装未完成") },
-                    text = { Text(localizedMsg) },
+                    text = { Text(msg) },
                     confirmButton = {
-                        if (action.message.contains("install unknown apps", ignoreCase = true)) {
-                            Button(
-                                onClick = {
-                                    viewModel.consumePendingUserAction()
-                                    openUnknownSourcesSettings()
-                                },
-                            ) {
-                                Text("前往授权")
-                            }
-                        } else {
-                            Button(onClick = { viewModel.consumePendingUserAction() }) {
-                                Text("知道了")
-                            }
-                        }
-                    },
-                    dismissButton = {
-                        if (action.message.contains("install unknown apps", ignoreCase = true)) {
-                            TextButton(onClick = { viewModel.consumePendingUserAction() }) {
-                                Text("取消")
-                            }
-                        }
+                        Button(onClick = { viewModel.consumePendingUserAction() }) { Text("知道了") }
                     },
                 )
             }
-
             null -> Unit
         }
     }

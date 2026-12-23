@@ -51,10 +51,12 @@ import com.lcstore.app.ui.viewmodel.OpenSourceUiState
 @Composable
 fun OpenSourceScreen(
     state: OpenSourceUiState,
+    isGithubLoggedIn: Boolean,
     onSelectSource: (AppSource) -> Unit,
     onToggleGithubSort: (Boolean) -> Unit,
     onRefresh: () -> Unit,
     onLoadMore: () -> Unit,
+    onOpenGithubLogin: () -> Unit,
     onOpenGithubRepo: (GithubRankingEntry) -> Unit,
     onOpenAppDetail: (MarketAppInfo) -> Unit,
     onDownloadApp: (MarketAppInfo) -> Unit,
@@ -121,19 +123,47 @@ fun OpenSourceScreen(
 
         if (state.activeSource == AppSource.GITHUB) {
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = !state.githubRecentlyUpdated,
-                        onClick = { onToggleGithubSort(false) },
-                        label = { Text("按星标排行") },
-                        shape = RoundedCornerShape(999.dp),
-                    )
-                    FilterChip(
-                        selected = state.githubRecentlyUpdated,
-                        onClick = { onToggleGithubSort(true) },
-                        label = { Text("最近活跃更新") },
-                        shape = RoundedCornerShape(999.dp),
-                    )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = !state.githubRecentlyUpdated,
+                            onClick = { onToggleGithubSort(false) },
+                            label = { Text("按星标排行") },
+                            shape = RoundedCornerShape(999.dp),
+                        )
+                        FilterChip(
+                            selected = state.githubRecentlyUpdated,
+                            onClick = { onToggleGithubSort(true) },
+                            label = { Text("最近活跃更新") },
+                            shape = RoundedCornerShape(999.dp),
+                        )
+                    }
+                    if (!isGithubLoggedIn) {
+                        BentoCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            cornerRadius = 18.dp,
+                            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                            onClick = onOpenGithubLogin,
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = "未登录 GitHub（匿名限额 60次/小时），点击登录提升至 5000次/小时",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    text = "去登录 →",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -162,18 +192,34 @@ fun OpenSourceScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Surface(
-                            onClick = onRefresh,
-                            shape = RoundedCornerShape(999.dp),
-                            color = MaterialTheme.colorScheme.primary,
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Surface(
+                                onClick = onRefresh,
+                                shape = RoundedCornerShape(999.dp),
+                                color = MaterialTheme.colorScheme.primary,
                             ) {
-                                Icon(Icons.Rounded.Refresh, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(16.dp))
-                                Text("重试", color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelLarge)
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(Icons.Rounded.Refresh, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(16.dp))
+                                    Text("重试", color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
+                            if (state.isRateLimited || !isGithubLoggedIn) {
+                                Surface(
+                                    onClick = onOpenGithubLogin,
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                ) {
+                                    Text(
+                                        text = "登录 GitHub",
+                                        color = MaterialTheme.colorScheme.primary,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                    )
+                                }
                             }
                         }
                     }

@@ -87,10 +87,10 @@ object SourceCatalog {
 
     val openSourceHubSources: List<AppSource> = listOf(
         AppSource.GITHUB,
+        AppSource.LSPOSED,
         AppSource.FDROID,
         AppSource.IZZYONDROID,
         AppSource.CODEBERG,
         AppSource.GITEE,
-        AppSource.LSPOSED,
     )
 }

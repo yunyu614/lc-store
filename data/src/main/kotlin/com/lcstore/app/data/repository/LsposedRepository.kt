@@ -15,6 +15,8 @@ import com.lcstore.app.domain.model.download.DownloadPart
 import com.lcstore.app.domain.model.market.AppDetail
 import com.lcstore.app.domain.model.market.AppScreenshot
 import com.lcstore.app.domain.model.market.AppSource
+import com.lcstore.app.domain.model.market.HistoricalVersion
+import com.lcstore.app.domain.model.market.HistoricalVersionPage
 import com.lcstore.app.domain.model.market.MarketAppInfo
 import com.lcstore.app.domain.model.market.ScreenshotOrientation
 import com.lcstore.app.domain.model.market.SearchPage
@@ -53,25 +55,76 @@ internal class LsposedRepository(
 
     suspend fun search(keyword: String, page: Int): SearchPage {
         val needle = keyword.trim().lowercase()
-        if (needle.isEmpty()) return SearchPage(emptyList(), hasMore = false)
-        val matches = api.searchIndex().mapNotNull { entry ->
-            val haystack = listOf(entry.name, entry.description, entry.summary, entry.readmeExcerpt, entry.authors)
-                .joinToString(" ").lowercase()
-            if (needle !in haystack) return@mapNotNull null
-            val score = when {
-                entry.name.lowercase() == needle -> 4
-                entry.name.lowercase().contains(needle) -> 3
-                entry.description.lowercase().contains(needle) -> 2
-                entry.summary.lowercase().contains(needle) -> 1
-                else -> 0
-            }
-            entry to score
-        }.sortedWith(compareByDescending<Pair<LsposedSearchEntry, Int>> { it.second }.thenBy { it.first.name })
+        val allEntries = api.searchIndex()
+        val matches = if (needle.isEmpty() || needle == "*") {
+            allEntries.map { it to 0 }
+        } else {
+            allEntries.mapNotNull { entry ->
+                val haystack = listOf(entry.name, entry.description, entry.summary, entry.readmeExcerpt, entry.authors)
+                    .joinToString(" ").lowercase()
+                if (needle !in haystack) return@mapNotNull null
+                val score = when {
+                    entry.name.lowercase() == needle -> 4
+                    entry.name.lowercase().contains(needle) -> 3
+                    entry.description.lowercase().contains(needle) -> 2
+                    entry.summary.lowercase().contains(needle) -> 1
+                    else -> 0
+                }
+                entry to score
+            }.sortedWith(compareByDescending<Pair<LsposedSearchEntry, Int>> { it.second }.thenBy { it.first.name })
+        }
         val start = (page * PAGE_SIZE).coerceAtLeast(0)
         if (start >= matches.size) return SearchPage(emptyList(), hasMore = false)
         val end = (start + PAGE_SIZE).coerceAtMost(matches.size)
         return SearchPage(matches.subList(start, end).map { searchApp(it.first) }, hasMore = end < matches.size)
     }
+
+    suspend fun historicalVersions(packageName: String, offset: Int): HistoricalVersionPage {
+        val module = api.module(packageName) ?: return HistoricalVersionPage(emptyList(), null)
+        val appId = fdroidStableId(packageName)
+        val displayName = module.description.ifBlank { module.name }
+        val allVersions = module.releases
+            .filter { !it.isDraft }
+            .mapIndexedNotNull { idx, rel ->
+                val apk = rel.releaseAssets.firstOrNull { it.isApk } ?: return@mapIndexedNotNull null
+                val url = mirror?.map(apk.preferredUrl) ?: apk.preferredUrl
+                if (url.isBlank()) return@mapIndexedNotNull null
+                val verName = rel.tagName.ifBlank { rel.name }.removePrefix("v")
+                HistoricalVersion(
+                    appId = appId,
+                    packageName = packageName,
+                    displayName = displayName,
+                    icon = "",
+                    versionId = (idx + 1).toLong(),
+                    versionName = verName.ifBlank { "release-${idx + 1}" },
+                    versionCode = (module.releases.size - idx).toLong(),
+                    minSdkVersion = 26,
+                    downloadUrl = url,
+                    size = apk.size,
+                    createdAt = 0L,
+                    updatedAt = 0L,
+                )
+            }
+        val start = offset.coerceAtLeast(0)
+        if (start >= allVersions.size) return HistoricalVersionPage(emptyList(), null)
+        val pageItems = allVersions.drop(start).take(PAGE_SIZE)
+        val next = if (start + pageItems.size < allVersions.size) start + pageItems.size else null
+        return HistoricalVersionPage(pageItems, next)
+    }
+
+    fun historicalDownloadMeta(version: HistoricalVersion): DownloadMeta = DownloadMeta(
+        appId = version.appId,
+        packageName = version.packageName,
+        displayName = version.displayName,
+        versionName = version.versionName,
+        versionCode = version.versionCode,
+        url = version.downloadUrl,
+        size = version.size,
+        parts = listOf(DownloadPart("base.apk", "base", version.downloadUrl, version.size)),
+        icon = version.icon,
+        changeLog = "",
+        source = AppSource.LSPOSED,
+    )
 
     suspend fun appDetail(packageName: String): AppDetail {
         val resolved = resolve(packageName) ?: throw MarketException("LSPosed 模块仓库未收录该模块的正式版 APK")

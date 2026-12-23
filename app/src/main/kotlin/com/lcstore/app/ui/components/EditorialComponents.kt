@@ -213,44 +213,40 @@ fun FloatingLiquidGlassDock(
     items: List<NavTabItem>,
     selectedRoute: String,
     hazeState: HazeState,
-    searchIcon: ImageVector,
     onSelect: (String) -> Unit,
-    onOpenSearch: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val isDark = MaterialTheme.colorScheme.background.red < 0.2f
     val glassBorder = Brush.verticalGradient(
         colors = if (isDark) {
-            listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.06f))
+            listOf(Color.White.copy(alpha = 0.20f), Color.White.copy(alpha = 0.05f))
         } else {
-            listOf(Color.White.copy(alpha = 0.95f), Color.Black.copy(alpha = 0.06f))
+            listOf(Color.White.copy(alpha = 0.95f), Color.Black.copy(alpha = 0.07f))
         },
     )
     val glassFallback = if (isDark) {
-        Color(0xFF1A1F2B).copy(alpha = 0.72f)
+        Color(0xFF191D28).copy(alpha = 0.72f)
     } else {
         Color.White.copy(alpha = 0.72f)
     }
     val hazeStyle = CupertinoMaterials.thin()
+    val pillShape = RoundedCornerShape(30.dp)
 
-    Row(
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        // Left: Floating Frosted Glass Tab Pill
-        val pillShape = RoundedCornerShape(32.dp)
         Row(
             modifier = Modifier
-                .weight(1f)
+                .fillMaxWidth()
                 .shadow(
                     elevation = 18.dp,
                     shape = pillShape,
-                    ambientColor = Color.Black.copy(alpha = 0.12f),
-                    spotColor = Color.Black.copy(alpha = 0.14f),
+                    ambientColor = Color.Black.copy(alpha = 0.11f),
+                    spotColor = Color.Black.copy(alpha = 0.13f),
                 )
                 .clip(pillShape)
                 .hazeEffect(state = hazeState, style = hazeStyle)
@@ -274,7 +270,7 @@ fun FloatingLiquidGlassDock(
                     targetValue = if (selected) {
                         MaterialTheme.colorScheme.primary
                     } else {
-                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.68f)
                     },
                     label = "glassTabTint",
                 )
@@ -282,7 +278,7 @@ fun FloatingLiquidGlassDock(
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(24.dp))
+                        .clip(RoundedCornerShape(22.dp))
                         .background(activeBg)
                         .clickable { onSelect(item.route) }
                         .padding(vertical = 6.dp),
@@ -294,7 +290,7 @@ fun FloatingLiquidGlassDock(
                             imageVector = item.icon,
                             contentDescription = item.label,
                             tint = tint,
-                            modifier = Modifier.size(21.dp),
+                            modifier = Modifier.size(20.dp),
                         )
                         if (item.badgeCount > 0) {
                             Box(
@@ -315,31 +311,6 @@ fun FloatingLiquidGlassDock(
                     )
                 }
             }
-        }
-
-        // Right: Detached Circular Frosted Glass Search Button
-        Box(
-            modifier = Modifier
-                .size(58.dp)
-                .shadow(
-                    elevation = 18.dp,
-                    shape = CircleShape,
-                    ambientColor = Color.Black.copy(alpha = 0.12f),
-                    spotColor = Color.Black.copy(alpha = 0.14f),
-                )
-                .clip(CircleShape)
-                .hazeEffect(state = hazeState, style = hazeStyle)
-                .background(glassFallback)
-                .border(1.dp, glassBorder, CircleShape)
-                .clickable(onClick = onOpenSearch),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = searchIcon,
-                contentDescription = "搜索",
-                tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(23.dp),
-            )
         }
     }
 }

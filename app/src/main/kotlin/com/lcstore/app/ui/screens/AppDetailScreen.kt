@@ -59,6 +59,7 @@ import coil3.compose.AsyncImage
 import com.lcstore.app.domain.model.download.DownloadPhase
 import com.lcstore.app.domain.model.download.DownloadState
 import com.lcstore.app.domain.model.market.AppSource
+import com.lcstore.app.domain.model.market.GithubRelease
 import com.lcstore.app.domain.model.market.HistoricalVersion
 import com.lcstore.app.domain.model.market.MarketAppInfo
 import com.lcstore.app.ui.components.AppIconCard
@@ -80,6 +81,7 @@ fun AppDetailScreen(
     onLaunchApp: (String) -> Unit,
     onLoadHistory: (AppSource?) -> Unit,
     onDownloadHistory: (AppSource, HistoricalVersion) -> Unit,
+    onDownloadGithubRelease: (GithubRelease, String?) -> Unit,
     onLoadComments: (AppSource?) -> Unit,
     onTranslateIntro: () -> Unit,
     onToggleShowOriginal: () -> Unit,
@@ -408,14 +410,21 @@ fun AppDetailScreen(
             }
 
             1 -> {
-                val historySources = listOf(
-                    AppSource.WANDOUJIA,
-                    AppSource.HAIS,
-                    AppSource.APPCHINA,
-                    AppSource.FDROID,
-                    AppSource.IZZYONDROID,
-                    AppSource.GOOGLE,
-                )
+                val historySources = buildList {
+                    if (app.source == AppSource.GITHUB) add(AppSource.GITHUB)
+                    if (app.source == AppSource.LSPOSED) add(AppSource.LSPOSED)
+                    addAll(
+                        listOf(
+                            AppSource.WANDOUJIA,
+                            AppSource.HAIS,
+                            AppSource.APPCHINA,
+                            AppSource.FDROID,
+                            AppSource.IZZYONDROID,
+                            AppSource.GOOGLE,
+                        ),
+                    )
+                }.distinct()
+
                 item {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(historySources) { src ->
@@ -435,6 +444,49 @@ fun AppDetailScreen(
                             CircularProgressIndicator(strokeWidth = 3.dp)
                         }
                     }
+                } else if (state.historySource == AppSource.GITHUB && state.githubReleases.isNotEmpty()) {
+                    items(state.githubReleases, key = { it.id }) { rel ->
+                        BentoCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(
+                                        text = rel.tagName.ifBlank { rel.name },
+                                        style = MaterialTheme.typography.titleMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    val firstApk = rel.apkAssets.firstOrNull()
+                                    Text(
+                                        text = buildString {
+                                            if (rel.prerelease) append("预发布 · ")
+                                            if (firstApk != null) append("${firstApk.name} (${FormatUtils.formatSize(firstApk.size)})")
+                                            else append("查看 Release 资产")
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Surface(
+                                    onClick = { onDownloadGithubRelease(rel, rel.apkAssets.firstOrNull()?.name) },
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                ) {
+                                    Text(
+                                        text = "下载",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
                 } else if (state.historicalVersions.isEmpty()) {
                     item {
                         BentoCard(modifier = Modifier.fillMaxWidth()) {
@@ -446,7 +498,7 @@ fun AppDetailScreen(
                                 Icon(Icons.Rounded.History, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
                                 Text("暂未找到历史版本", style = MaterialTheme.typography.titleMedium)
                                 Text(
-                                    text = state.historyError ?: "可点击上方芯片切换豌豆荚 / HAIS / 应用汇等历史源",
+                                    text = state.historyError ?: "可点击上方芯片切换 GitHub / LSPosed / 豌豆荚 / HAIS 等历史源",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )

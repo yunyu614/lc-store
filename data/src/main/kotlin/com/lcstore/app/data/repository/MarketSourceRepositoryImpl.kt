@@ -501,6 +501,7 @@ internal class MarketSourceRepositoryImpl(
         AppSource.IZZYONDROID -> izzy.historicalVersions(packageName, offset)
         AppSource.FDROID_TUNA -> tuna.historicalVersions(packageName, offset)
         AppSource.HAIS -> hais.historicalVersions(packageName, offset)
+        AppSource.LSPOSED -> lsposed.historicalVersions(packageName, offset)
         AppSource.GOOGLE -> googleHistory.versions(packageName, offset)
         // 其余来源未声明 supportsHistoricalVersions，UI 不会进入；返回空页兜底
         else -> HistoricalVersionPage(items = emptyList(), nextOffset = null)
@@ -515,6 +516,7 @@ internal class MarketSourceRepositoryImpl(
             AppSource.IZZYONDROID -> izzy.historicalDownloadMeta(version)
             AppSource.FDROID_TUNA -> tuna.historicalDownloadMeta(version)
             AppSource.HAIS -> hais.historicalDownloadMeta(version)
+            AppSource.LSPOSED -> lsposed.historicalDownloadMeta(version)
             AppSource.GOOGLE -> googleDelivery.historicalDownloadMeta(version)
             else -> throw MarketException("该来源不支持历史版本下载")
         }
