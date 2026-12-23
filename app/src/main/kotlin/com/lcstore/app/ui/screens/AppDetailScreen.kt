@@ -239,9 +239,10 @@ fun AppDetailScreen(
                                 }
                             }
                         }
-                        if (dl?.phase == DownloadPhase.DOWNLOADING && dl.progress != null) {
+                        val progress = dl?.progress
+                        if (dl?.phase == DownloadPhase.DOWNLOADING && progress != null) {
                             LinearProgressIndicator(
-                                progress = { (dl.progress / 100f).coerceIn(0f, 1f) },
+                                progress = { (progress / 100f).coerceIn(0f, 1f) },
                                 modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(999.dp)),
                             )
                         }

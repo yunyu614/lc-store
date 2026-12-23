@@ -330,7 +330,7 @@ class LCStoreViewModel(
                 when (source) {
                     AppSource.GITHUB -> {
                         val page = marketSource.githubRanking(
-                            category = AppCategory.APP,
+                            category = AppCategory.APPS,
                             page = 0,
                             recentlyUpdated = recentlyUpdated,
                             minStars = 100,
