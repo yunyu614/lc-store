@@ -27,11 +27,14 @@ import com.lcstore.app.domain.repository.DeviceLoginStart
 import com.lcstore.app.domain.repository.DownloadRepository
 import com.lcstore.app.domain.repository.FavoriteApp
 import com.lcstore.app.domain.repository.FavoritesRepository
+import com.lcstore.app.domain.repository.FeaturePreferencesRepository
 import com.lcstore.app.domain.repository.GithubRepository
 import com.lcstore.app.domain.repository.InstalledPackagesRepository
 import com.lcstore.app.domain.repository.InstallerDiscoveryRepository
 import com.lcstore.app.domain.repository.InstallerPreferencesRepository
 import com.lcstore.app.domain.repository.MarketSourceRepository
+import com.lcstore.app.domain.repository.MeteredDownloadConfirmation
+import com.lcstore.app.domain.repository.MeteredDownloadRequest
 import com.lcstore.app.domain.repository.ReleaseTokenRepository
 import com.lcstore.app.domain.repository.ReleaseTokenState
 import com.lcstore.app.domain.repository.SavedPackageRepository
@@ -41,6 +44,8 @@ import com.lcstore.app.domain.repository.TranslationSettings
 import com.lcstore.app.domain.repository.UpdateHistoryRepository
 import com.lcstore.app.install.InstallerCheckResult
 import com.lcstore.app.install.InstallerPermissionChecker
+import com.lcstore.app.install.SystemInstallerTakeover
+import com.lcstore.app.update.AutoUpdateScheduler
 import com.lcstore.app.ui.model.SourceCatalog
 import com.lcstore.app.ui.theme.ThemeMode
 import kotlinx.coroutines.CancellationException
@@ -65,7 +70,10 @@ data class AggregatedSearchResult(
 data class DiscoverUiState(
     val activeFeedSource: AppSource = AppSource.XIAOMI,
     val items: List<TodayFeaturedItem> = emptyList(),
+    val currentPage: Int = 0,
+    val hasMore: Boolean = true,
     val isLoading: Boolean = false,
+    val isLoadingMore: Boolean = false,
     val error: String? = null,
 )
 
@@ -152,9 +160,13 @@ data class InstallerAlertState(
 )
 
 data class SettingsUiState(
+    val eulaAccepted: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val amoledBlack: Boolean = false,
     val autoTranslateEnabled: Boolean = true,
+    val autoUpdateEnabled: Boolean = false,
+    val autoUpdateWifiOnly: Boolean = true,
+    val systemTakeoverEnabled: Boolean = false,
     val installerMode: InstallerMode = InstallerMode.STANDARD,
     val thirdPartyInstallerPackage: String = "",
     val thirdPartyInstallerLabel: String = "",
@@ -168,6 +180,8 @@ class LCStoreViewModel(
     private val githubRepo: GithubRepository,
     private val releaseTokenRepo: ReleaseTokenRepository,
     private val downloads: DownloadRepository,
+    private val meteredConfirmation: MeteredDownloadConfirmation,
+    private val featurePrefs: FeaturePreferencesRepository,
     private val savedPackageRepo: SavedPackageRepository,
     private val updateHistoryRepo: UpdateHistoryRepository,
     private val installerDiscoveryRepo: InstallerDiscoveryRepository,
@@ -200,14 +214,22 @@ class LCStoreViewModel(
 
     private val _settings = MutableStateFlow(
         SettingsUiState(
+            eulaAccepted = uiPrefs.getBoolean("eula_accepted", false),
             themeMode = runCatching {
                 ThemeMode.valueOf(uiPrefs.getString("theme_mode", ThemeMode.SYSTEM.name) ?: ThemeMode.SYSTEM.name)
             }.getOrDefault(ThemeMode.SYSTEM),
             amoledBlack = uiPrefs.getBoolean("amoled_black", false),
             autoTranslateEnabled = uiPrefs.getBoolean("auto_translate", true),
+            autoUpdateEnabled = uiPrefs.getBoolean("auto_update_enabled", false),
+            autoUpdateWifiOnly = uiPrefs.getBoolean("auto_update_wifi_only", true),
+            systemTakeoverEnabled = SystemInstallerTakeover.isSystemTakeoverActive(context),
         ),
     )
     val settings: StateFlow<SettingsUiState> = _settings.asStateFlow()
+
+    private val _showFirstInstallScopePrompt = MutableStateFlow(false)
+    val showFirstInstallScopePrompt: StateFlow<Boolean> = _showFirstInstallScopePrompt.asStateFlow()
+    private var pendingAfterScopeAction: (() -> Unit)? = null
 
     private val _githubLogin = MutableStateFlow(GithubLoginUiState())
     val githubLogin: StateFlow<GithubLoginUiState> = _githubLogin.asStateFlow()
@@ -225,6 +247,7 @@ class LCStoreViewModel(
     val installerCandidates: StateFlow<List<InstallerCandidate>> = _installerCandidates.asStateFlow()
 
     val downloadStates: StateFlow<Map<String, DownloadState>> = downloads.states
+    val pendingMeteredDownloads: StateFlow<List<MeteredDownloadRequest>> = meteredConfirmation.pendingDownloads
     val downloadHistory: StateFlow<List<UpdateHistoryEntry>> = updateHistoryRepo.entries
     val pendingUserAction: StateFlow<InstallUserAction?> = downloads.pendingUserAction
     val githubTokenState: StateFlow<ReleaseTokenState> = releaseTokenRepo.state
@@ -339,16 +362,126 @@ class LCStoreViewModel(
         loadDiscoverFeed(_discover.value.activeFeedSource)
     }
 
+    fun confirmMeteredDownloads() = meteredConfirmation.confirmDownloads()
+    fun dismissMeteredDownloads() = meteredConfirmation.dismissDownloads()
+
+    fun acceptEula() {
+        uiPrefs.edit().putBoolean("eula_accepted", true).apply()
+        _settings.update { it.copy(eulaAccepted = true) }
+        loadInstalledApps()
+    }
+
+    fun chooseInstallerScope(takeoverSystemWithRoot: Boolean) {
+        uiPrefs.edit().putBoolean("installer_scope_chosen", true).apply()
+        _showFirstInstallScopePrompt.value = false
+        val nextAction = pendingAfterScopeAction
+        pendingAfterScopeAction = null
+        if (takeoverSystemWithRoot) {
+            viewModelScope.launch {
+                val res = SystemInstallerTakeover.enableSystemTakeoverWithRoot(context)
+                res.onSuccess { msg ->
+                    _settings.update { it.copy(systemTakeoverEnabled = true) }
+                    showToast(msg)
+                }.onFailure { err ->
+                    showToast(err.message ?: "未获取到 Root 权限，已保持仅 LC Store 内部使用")
+                }
+                nextAction?.invoke()
+            }
+        } else {
+            showToast("已设置为仅 LC Store 内部安装（可随时在「我的」中开启系统接管）")
+            nextAction?.invoke()
+        }
+    }
+
+    fun dismissFirstInstallScopePrompt() {
+        _showFirstInstallScopePrompt.value = false
+        pendingAfterScopeAction = null
+    }
+
+    fun toggleSystemInstallerTakeover(enable: Boolean) {
+        viewModelScope.launch {
+            val res = if (enable) {
+                SystemInstallerTakeover.enableSystemTakeoverWithRoot(context)
+            } else {
+                SystemInstallerTakeover.restoreSystemInstaller(context)
+            }
+            res.onSuccess { msg ->
+                _settings.update { it.copy(systemTakeoverEnabled = enable) }
+                showToast(msg)
+            }.onFailure { err ->
+                showToast(err.message ?: "操作失败")
+            }
+        }
+    }
+
+    fun setAutoUpdateEnabled(enabled: Boolean) {
+        uiPrefs.edit().putBoolean("auto_update_enabled", enabled).apply()
+        _settings.update { it.copy(autoUpdateEnabled = enabled) }
+        AutoUpdateScheduler.sync(context, enabled, _settings.value.autoUpdateWifiOnly)
+        showToast(if (enabled) "已开启后台定期自动检查更新" else "已关闭后台自动检查更新")
+    }
+
+    fun setAutoUpdateWifiOnly(wifiOnly: Boolean) {
+        uiPrefs.edit().putBoolean("auto_update_wifi_only", wifiOnly).apply()
+        _settings.update { it.copy(autoUpdateWifiOnly = wifiOnly) }
+        AutoUpdateScheduler.sync(context, _settings.value.autoUpdateEnabled, wifiOnly)
+        viewModelScope.launch {
+            runCatching { featurePrefs.setOnlyUnmeteredDownloads(wifiOnly) }
+        }
+    }
+
     private fun loadDiscoverFeed(source: AppSource) {
         viewModelScope.launch {
-            _discover.update { it.copy(activeFeedSource = source, isLoading = true, error = null) }
+            _discover.update {
+                it.copy(
+                    activeFeedSource = source,
+                    currentPage = 0,
+                    hasMore = true,
+                    isLoading = true,
+                    isLoadingMore = false,
+                    error = null,
+                )
+            }
             runCatching {
                 marketSource.goldMiFeed(source, page = 0, pageSize = 14)
             }.onSuccess { page ->
-                _discover.update { it.copy(items = page.items, isLoading = false, error = null) }
+                _discover.update {
+                    it.copy(
+                        items = page.items,
+                        currentPage = 0,
+                        hasMore = page.hasMore,
+                        isLoading = false,
+                        error = null,
+                    )
+                }
             }.onFailure { err ->
                 if (err is CancellationException) throw err
                 _discover.update { it.copy(isLoading = false, error = err.message ?: "加载推荐流失败") }
+            }
+        }
+    }
+
+    fun loadMoreDiscover() {
+        val st = _discover.value
+        if (st.isLoading || st.isLoadingMore || !st.hasMore) return
+        val nextPage = st.currentPage + 1
+        viewModelScope.launch {
+            _discover.update { it.copy(isLoadingMore = true) }
+            runCatching {
+                marketSource.goldMiFeed(st.activeFeedSource, page = nextPage, pageSize = 14)
+            }.onSuccess { page ->
+                val merged = (st.items + page.items).distinctBy { "${it.rId}:${it.title}:${it.app?.packageName}" }
+                _discover.update {
+                    it.copy(
+                        items = merged,
+                        currentPage = nextPage,
+                        hasMore = page.hasMore && page.items.isNotEmpty(),
+                        isLoadingMore = false,
+                    )
+                }
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                _discover.update { it.copy(isLoadingMore = false, hasMore = false) }
             }
         }
     }
@@ -441,6 +574,10 @@ class LCStoreViewModel(
                                 isLoading = false,
                             )
                         }
+                    }
+                    AppSource.COOLAPK, AppSource.FDROID, AppSource.KUAIBAO, AppSource.BOX7723 -> {
+                        val page = marketSource.browseCategory(st.source, st.category, null, page = 0)
+                        _category.update { it.copy(apps = page.items, hasMore = page.hasMore, isLoading = false) }
                     }
                     else -> {
                         val page = marketSource.categoryApps(AppSource.XIAOMI, st.category, st.appSubCategory, st.gameSubCategory, 0)
@@ -634,6 +771,10 @@ class LCStoreViewModel(
                             )
                         }
                     }
+                    AppSource.COOLAPK, AppSource.FDROID, AppSource.KUAIBAO, AppSource.BOX7723 -> {
+                        val page = marketSource.browseCategory(st.source, st.category, null, page = 0)
+                        _category.update { it.copy(apps = page.items, hasMore = page.hasMore, isLoading = false) }
+                    }
                     else -> {
                         val page = marketSource.search(source, "android", page = 0)
                         _openSource.update {
@@ -706,6 +847,10 @@ class LCStoreViewModel(
                                 isLoadingMore = false,
                             )
                         }
+                    }
+                    AppSource.COOLAPK, AppSource.FDROID, AppSource.KUAIBAO, AppSource.BOX7723 -> {
+                        val page = marketSource.browseCategory(st.source, st.category, null, page = 0)
+                        _category.update { it.copy(apps = page.items, hasMore = page.hasMore, isLoading = false) }
                     }
                     else -> {
                         val page = marketSource.search(current.activeSource, "android", page = nextPage)
@@ -1146,6 +1291,16 @@ class LCStoreViewModel(
     }
 
     fun startDownload(app: MarketAppInfo, isUpdate: Boolean = false) {
+        if (!uiPrefs.getBoolean("installer_scope_chosen", false)) {
+            pendingAfterScopeAction = { startDownloadInternal(app, isUpdate) }
+            _showFirstInstallScopePrompt.value = true
+            return
+        }
+        startDownloadInternal(app, isUpdate)
+    }
+
+    private fun startDownloadInternal(app: MarketAppInfo, isUpdate: Boolean) {
+        showToast("正在解析 ${app.displayName} 下载地址…")
         viewModelScope.launch {
             if (!verifyCurrentInstallerReady()) return@launch
             runCatching {
@@ -1153,7 +1308,6 @@ class LCStoreViewModel(
                 else marketSource.downloadMeta(app.source, app)
             }.onSuccess { meta ->
                 downloads.start(meta, installAfterDownload = true)
-                showToast("已开始下载 ${app.displayName}")
             }.onFailure { err ->
                 if (err is CancellationException) throw err
                 showToast("获取下载链接失败：${err.message ?: "请稍后重试"}")

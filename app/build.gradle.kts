@@ -18,8 +18,8 @@ android {
         applicationId = "com.lcstore.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 231
-        versionName = "2.3.1"
+        versionCode = 300
+        versionName = "3.0.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")

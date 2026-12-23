@@ -177,6 +177,10 @@ internal class MarketSourceRepositoryImpl(
                     else -> TapTapRanking.HOT
                 }, page,
             )
+            source == AppSource.COOLAPK -> coolapk.search(if (category == AppCategory.GAMES) "游戏" else "工具", page)
+            source == AppSource.FDROID -> fdroid.search("*", page)
+            source == AppSource.KUAIBAO -> kuaibao.search("热门", page)
+            source == AppSource.BOX7723 -> box7723.search("游戏", page)
             else -> throw MarketException("Category source is not supported")
         }
     }

@@ -10,6 +10,11 @@ enum class AppSubCategory(val xiaomiCategoryId: Int) {
     EDUCATION(12),
     SHOPPING(9),
     SPORTS(8),
+    PHOTOGRAPHY(6),
+    NEWS(11),
+    TRAVEL(3),
+    FINANCE(1),
+    LIFESTYLE(4),
 }
 
 const val XIAOMI_GAME_CATEGORY_ID = 15

@@ -54,6 +54,7 @@ import com.lcstore.app.ui.screens.CategoryScreen
 import com.lcstore.app.ui.screens.DiscoverScreen
 import com.lcstore.app.ui.screens.DownloadsSubScreen
 import com.lcstore.app.ui.screens.MineScreen
+import com.lcstore.app.ui.screens.OnboardingScreen
 import com.lcstore.app.ui.screens.OpenSourceScreen
 import com.lcstore.app.ui.screens.UpdatesSubScreen
 import com.lcstore.app.ui.screens.VaultSubScreen
@@ -95,6 +96,8 @@ fun LCStoreApp(
     val githubToken by viewModel.githubTokenState.collectAsStateWithLifecycle()
     val githubLogin by viewModel.githubLogin.collectAsStateWithLifecycle()
     val downloadStates by viewModel.downloadStates.collectAsStateWithLifecycle()
+    val pendingMeteredDownloads by viewModel.pendingMeteredDownloads.collectAsStateWithLifecycle()
+    val showFirstInstallScopePrompt by viewModel.showFirstInstallScopePrompt.collectAsStateWithLifecycle()
     val savedPackages by viewModel.savedPackages.collectAsStateWithLifecycle()
     val downloadHistory by viewModel.downloadHistory.collectAsStateWithLifecycle()
     val installerCandidates by viewModel.installerCandidates.collectAsStateWithLifecycle()
@@ -180,6 +183,11 @@ fun LCStoreApp(
         themeMode = settingsState.themeMode,
         amoledBlack = settingsState.amoledBlack,
     ) {
+        if (!settingsState.eulaAccepted) {
+            OnboardingScreen(onAccepted = viewModel::acceptEula)
+            return@LCStoreTheme
+        }
+
         val currentOverlay = overlayStack.lastOrNull()
         val showBottomDock = currentOverlay == null && !(selectedTab == Routes.DISCOVER && searchState.isSearchActive)
 
@@ -287,6 +295,7 @@ fun LCStoreApp(
                                         searchState = searchState,
                                         onSelectSource = viewModel::selectDiscoverSource,
                                         onRefresh = viewModel::refreshDiscover,
+                                        onLoadMore = viewModel::loadMoreDiscover,
                                         onSearchActiveChange = viewModel::setSearchActive,
                                         onQueryChange = viewModel::updateSearchQuery,
                                         onSearch = viewModel::performSearch,
@@ -360,6 +369,9 @@ fun LCStoreApp(
                                         onSetInstallerMode = viewModel::setInstallerMode,
                                         onLoadInstallerCandidates = viewModel::loadInstallerCandidates,
                                         onSelectThirdPartyInstaller = viewModel::selectThirdPartyInstaller,
+                                        onToggleSystemTakeover = viewModel::toggleSystemInstallerTakeover,
+                                        onSetAutoUpdateEnabled = viewModel::setAutoUpdateEnabled,
+                                        onSetAutoUpdateWifiOnly = viewModel::setAutoUpdateWifiOnly,
                                         onSetSaveToDownloads = viewModel::setSaveToDownloads,
                                         onSetDeltaUpdate = viewModel::setDeltaUpdateEnabled,
                                     )
@@ -385,6 +397,54 @@ fun LCStoreApp(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = if (showBottomDock) 92.dp else 20.dp),
+            )
+        }
+
+        // First-Install Scope Confirmation Dialog (LC Store-only vs Root System Installer Takeover)
+        if (showFirstInstallScopePrompt) {
+            AlertDialog(
+                onDismissRequest = { viewModel.dismissFirstInstallScopePrompt() },
+                title = { Text("选择 LC Store 增强安装器作用范围") },
+                text = {
+                    Text("LC Store 内置了类 InstallerX 增强安装器（支持降级、绕过低 SDK 限制、自动授权）。请选择首次使用方式（可随时在「我的 → 安装器引擎」更改或恢复）：")
+                },
+                confirmButton = {
+                    Button(onClick = { viewModel.chooseInstallerScope(takeoverSystemWithRoot = true) }) {
+                        Text("Root 接管系统安装器")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { viewModel.chooseInstallerScope(takeoverSystemWithRoot = false) }) {
+                        Text("仅针对本应用")
+                    }
+                },
+            )
+        }
+
+        // Metered Cellular Network Download Confirmation Dialog (fixes silent stall on mobile data!)
+        if (pendingMeteredDownloads.isNotEmpty()) {
+            val count = pendingMeteredDownloads.size
+            val totalSize = pendingMeteredDownloads.sumOf { it.meta.size }
+            AlertDialog(
+                onDismissRequest = { viewModel.dismissMeteredDownloads() },
+                title = { Text("当前处于移动数据网络") },
+                text = {
+                    Text(
+                        "即将使用移动流量下载 $count 个应用" +
+                            (if (totalSize > 0) "（约 ${com.lcstore.app.ui.components.FormatUtils.formatSize(totalSize)}）" else "") +
+                            "，是否继续下载？",
+                    )
+                },
+                confirmButton = {
+                    Button(onClick = { viewModel.confirmMeteredDownloads() }) {
+                        Text("继续下载")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { viewModel.dismissMeteredDownloads() }) {
+                        Text("取消")
+                    }
+                },
             )
         }
 

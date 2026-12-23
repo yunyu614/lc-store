@@ -117,6 +117,9 @@ fun MineScreen(
     onSetInstallerMode: (InstallerMode) -> Unit,
     onLoadInstallerCandidates: () -> Unit,
     onSelectThirdPartyInstaller: (InstallerCandidate) -> Unit,
+    onToggleSystemTakeover: (Boolean) -> Unit,
+    onSetAutoUpdateEnabled: (Boolean) -> Unit,
+    onSetAutoUpdateWifiOnly: (Boolean) -> Unit,
     onSetSaveToDownloads: (Boolean) -> Unit,
     onSetDeltaUpdate: (Boolean) -> Unit,
 ) {
@@ -335,9 +338,13 @@ fun MineScreen(
                 CompactRowItem(
                     icon = Icons.Rounded.Tune,
                     iconTint = Color(0xFF14B8A6),
-                    title = "下载与增量策略",
-                    subtitle = "差分增量合成与安装包保留",
-                    trailingValue = if (settingsState.deltaUpdateEnabled) "增量开" else "全量",
+                    title = "自动更新与下载策略",
+                    subtitle = if (settingsState.autoUpdateEnabled) {
+                        if (settingsState.autoUpdateWifiOnly) "后台自动检查 · 仅 Wi-Fi" else "后台自动检查 · 所有网络"
+                    } else {
+                        "自动更新、Wi-Fi 限制与差分增量"
+                    },
+                    trailingValue = if (settingsState.autoUpdateEnabled) "已开启" else "手动",
                     onClick = { activeSheet = MineSheet.DOWNLOAD_PREFS },
                 )
             }
@@ -415,6 +422,25 @@ fun MineScreen(
                                     Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Root 接管系统安装器 (InstallerX 模式)", style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    text = "开启后外部 APK 将由 LC Store 增强安装器接管（支持降级/绕过低 SDK/自动授权），关闭即可一键恢复系统原版",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Switch(
+                                checked = settingsState.systemTakeoverEnabled,
+                                onCheckedChange = onToggleSystemTakeover,
+                            )
                         }
                     }
 
@@ -581,7 +607,30 @@ fun MineScreen(
                     }
 
                     MineSheet.DOWNLOAD_PREFS -> {
-                        Text("下载与增量策略", style = MaterialTheme.typography.titleLarge)
+                        Text("自动更新与下载策略", style = MaterialTheme.typography.titleLarge)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("后台定期自动检查更新", style = MaterialTheme.typography.bodyLarge)
+                                Text("每 24 小时自动扫描新版本并发送通知提醒", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Switch(checked = settingsState.autoUpdateEnabled, onCheckedChange = onSetAutoUpdateEnabled)
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("仅在 Wi-Fi 下自动检查与下载", style = MaterialTheme.typography.bodyLarge)
+                                Text("开启后移动数据下不会消耗流量进行后台检查或下载", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Switch(checked = settingsState.autoUpdateWifiOnly, onCheckedChange = onSetAutoUpdateWifiOnly)
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,

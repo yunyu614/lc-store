@@ -17,6 +17,11 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -58,6 +63,7 @@ fun DiscoverScreen(
     searchState: SearchUiState,
     onSelectSource: (AppSource) -> Unit,
     onRefresh: () -> Unit,
+    onLoadMore: () -> Unit,
     onSearchActiveChange: (Boolean) -> Unit,
     onQueryChange: (String) -> Unit,
     onSearch: (String) -> Unit,
@@ -83,7 +89,22 @@ fun DiscoverScreen(
         return
     }
 
+    val listState = rememberLazyListState()
+    LaunchedEffect(listState, state.activeFeedSource, state.hasMore, state.isLoadingMore) {
+        snapshotFlow {
+            val total = listState.layoutInfo.totalItemsCount
+            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            total > 4 && lastVisible >= total - 3
+        }
+            .distinctUntilChanged()
+            .filter { it }
+            .collect {
+                if (state.hasMore && !state.isLoading && !state.isLoadingMore) onLoadMore()
+            }
+    }
+
     LazyColumn(
+        state = listState,
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
@@ -225,6 +246,31 @@ fun DiscoverScreen(
                     onOpenAppDetail = onOpenAppDetail,
                     onDownloadApp = onDownloadApp,
                 )
+            }
+
+            if (state.items.isNotEmpty()) {
+                item {
+                    Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                        if (state.isLoadingMore) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                        } else if (state.hasMore) {
+                            Surface(
+                                onClick = onLoadMore,
+                                shape = RoundedCornerShape(999.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                            ) {
+                                Text(
+                                    text = "加载更多推荐",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
+                                )
+                            }
+                        } else {
+                            Text("已展示全部推荐", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
             }
         }
     }

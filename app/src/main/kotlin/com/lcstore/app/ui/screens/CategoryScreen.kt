@@ -108,11 +108,11 @@ fun CategoryScreen(
                     }
                 }
 
-                // Store Source Row (Android-focused: no Huawei/Harmony!)
+                // Store Source Row (Android-focused, expanded with +2 sources each!)
                 val sources = if (state.category == AppCategory.GAMES) {
-                    listOf(AppSource.TAPTAP, AppSource.XIAOMI, AppSource.OPPO)
+                    listOf(AppSource.TAPTAP, AppSource.XIAOMI, AppSource.OPPO, AppSource.KUAIBAO, AppSource.BOX7723)
                 } else {
-                    listOf(AppSource.XIAOMI, AppSource.OPPO, AppSource.GOOGLE)
+                    listOf(AppSource.XIAOMI, AppSource.OPPO, AppSource.GOOGLE, AppSource.COOLAPK, AppSource.FDROID)
                 }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(sources) { src ->
@@ -143,6 +143,11 @@ fun CategoryScreen(
                             AppSubCategory.EDUCATION to "学习教育",
                             AppSubCategory.SHOPPING to "购物生活",
                             AppSubCategory.SPORTS to "运动健康",
+                            AppSubCategory.PHOTOGRAPHY to "摄影美化",
+                            AppSubCategory.NEWS to "新闻阅读",
+                            AppSubCategory.TRAVEL to "出行导航",
+                            AppSubCategory.FINANCE to "金融理财",
+                            AppSubCategory.LIFESTYLE to "居家生活",
                         )
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(AppSubCategory.entries) { sub ->

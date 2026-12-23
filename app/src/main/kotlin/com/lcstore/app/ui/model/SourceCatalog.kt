@@ -76,6 +76,9 @@ object SourceCatalog {
         AppSource.WANDOUJIA,
         AppSource.COOLAPK,
         AppSource.FDROID,
+        AppSource.GITHUB,
+        AppSource.TAPTAP,
+        AppSource.GOOGLE,
     )
 
     val todayFeedSources: List<AppSource> = listOf(
