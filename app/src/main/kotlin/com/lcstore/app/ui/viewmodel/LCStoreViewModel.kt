@@ -771,10 +771,6 @@ class LCStoreViewModel(
                             )
                         }
                     }
-                    AppSource.COOLAPK, AppSource.FDROID, AppSource.KUAIBAO, AppSource.BOX7723 -> {
-                        val page = marketSource.browseCategory(st.source, st.category, null, page = 0)
-                        _category.update { it.copy(apps = page.items, hasMore = page.hasMore, isLoading = false) }
-                    }
                     else -> {
                         val page = marketSource.search(source, "android", page = 0)
                         _openSource.update {
@@ -847,10 +843,6 @@ class LCStoreViewModel(
                                 isLoadingMore = false,
                             )
                         }
-                    }
-                    AppSource.COOLAPK, AppSource.FDROID, AppSource.KUAIBAO, AppSource.BOX7723 -> {
-                        val page = marketSource.browseCategory(st.source, st.category, null, page = 0)
-                        _category.update { it.copy(apps = page.items, hasMore = page.hasMore, isLoading = false) }
                     }
                     else -> {
                         val page = marketSource.search(current.activeSource, "android", page = nextPage)
