@@ -8,32 +8,36 @@
   <link rel="icon" type="image/jpeg" href="./icon.jpg" />
   <style>
     :root {
-      --bg: #f6f7fb;
-      --surface: rgba(255, 255, 255, 0.82);
-      --surface-solid: #ffffff;
+      --bg: #f7f8fc;
+      --surface: #ffffff;
+      --surface-soft: rgba(255, 255, 255, 0.72);
       --border: rgba(15, 23, 42, 0.08);
       --text: #0f172a;
-      --muted: #475569;
+      --muted: #526071;
       --primary: #3b5bff;
-      --primary-hover: #2946e6;
+      --primary-hover: #2c4be8;
       --accent: #6366f1;
+      --primary-soft: rgba(59, 91, 255, 0.09);
       --green: #10b981;
-      --shadow: 0 18px 50px rgba(15, 23, 42, 0.07);
-      --radius: 26px;
+      --shadow-sm: 0 2px 10px rgba(15, 23, 42, 0.04);
+      --shadow-md: 0 14px 36px rgba(15, 23, 42, 0.06);
+      --radius: 22px;
     }
 
     @media (prefers-color-scheme: dark) {
       :root {
         --bg: #090c14;
-        --surface: rgba(20, 25, 38, 0.72);
-        --surface-solid: #111622;
-        --border: rgba(255, 255, 255, 0.10);
+        --surface: #111622;
+        --surface-soft: rgba(17, 22, 34, 0.78);
+        --border: rgba(255, 255, 255, 0.09);
         --text: #f8fafc;
         --muted: #94a3b8;
         --primary: #5b78ff;
-        --primary-hover: #4665f5;
+        --primary-hover: #4966f2;
         --accent: #818cf8;
-        --shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
+        --primary-soft: rgba(91, 120, 255, 0.14);
+        --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.25);
+        --shadow-md: 0 16px 44px rgba(0, 0, 0, 0.42);
       }
     }
 
@@ -48,75 +52,54 @@
       -webkit-font-smoothing: antialiased;
     }
 
-    /* Ambient background blobs */
-    .ambient {
-      position: fixed;
-      inset: 0;
+    /* Subtle top radial glow */
+    .top-glow {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 520px;
       z-index: -1;
       pointer-events: none;
-      overflow: hidden;
-    }
-    .ambient::before, .ambient::after {
-      content: "";
-      position: absolute;
-      border-radius: 50%;
-      filter: blur(110px);
-      opacity: 0.28;
-    }
-    .ambient::before {
-      width: 520px; height: 520px;
-      top: -160px; left: -120px;
-      background: radial-gradient(circle, #3b5bff, transparent 70%);
-    }
-    .ambient::after {
-      width: 540px; height: 540px;
-      top: 120px; right: -160px;
-      background: radial-gradient(circle, #818cf8, transparent 70%);
+      background:
+        radial-gradient(60% 70% at 20% 0%, rgba(59, 91, 255, 0.12), transparent 70%),
+        radial-gradient(55% 65% at 85% 5%, rgba(129, 140, 248, 0.12), transparent 70%);
     }
 
     .container {
-      max-width: 1080px;
+      max-width: 1040px;
       margin: 0 auto;
-      padding: 0 22px;
+      padding: 0 20px;
     }
 
-    /* Glass Header */
+    /* Clean Non-Sticky Top Bar (scrolls naturally, never blocks content) */
     header {
-      position: sticky;
-      top: 14px;
-      z-index: 40;
-      margin: 14px auto 0;
-      max-width: 1036px;
-      padding: 0 22px;
+      border-bottom: 1px solid var(--border);
+      background: transparent;
     }
     .nav-bar {
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 16px 20px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 12px 18px;
-      border-radius: 999px;
-      background: var(--surface);
-      backdrop-filter: blur(22px) saturate(160%);
-      -webkit-backdrop-filter: blur(22px) saturate(160%);
-      border: 1px solid var(--border);
-      box-shadow: 0 8px 30px rgba(15, 23, 42, 0.06);
     }
     .brand {
-      display: flex;
+      display: inline-flex;
       align-items: center;
-      gap: 11px;
+      gap: 10px;
       text-decoration: none;
       color: var(--text);
       font-weight: 700;
-      font-size: 17px;
+      font-size: 16px;
       letter-spacing: -0.02em;
     }
     .brand img {
-      width: 34px;
-      height: 34px;
-      border-radius: 10px;
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
       object-fit: cover;
-      box-shadow: 0 4px 12px rgba(59, 91, 255, 0.25);
     }
     .nav-links {
       display: flex;
@@ -128,71 +111,67 @@
       color: var(--muted);
       font-size: 14px;
       font-weight: 500;
-      transition: color 0.2s;
+      transition: color 0.18s;
     }
     .nav-links a:hover { color: var(--text); }
-    .nav-cta {
-      padding: 8px 16px;
+    .nav-gh {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 14px;
       border-radius: 999px;
-      background: var(--primary);
-      color: #fff !important;
-      font-weight: 600 !important;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text) !important;
       font-size: 13px !important;
-      transition: transform 0.18s, background 0.18s;
+      font-weight: 600 !important;
     }
-    .nav-cta:hover { background: var(--primary-hover); transform: translateY(-1px); }
-
     @media (max-width: 680px) {
-      .nav-links a:not(.nav-cta) { display: none; }
+      .nav-links a:not(.nav-gh) { display: none; }
     }
 
     /* Hero */
     .hero {
-      padding: 76px 0 56px;
+      padding: 56px 0 36px;
       text-align: center;
     }
-    .hero-icon-wrap {
-      display: inline-flex;
-      padding: 8px;
-      border-radius: 34px;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      box-shadow: var(--shadow);
-      margin-bottom: 26px;
-    }
     .hero-icon {
-      width: 96px;
-      height: 96px;
-      border-radius: 26px;
+      width: 84px;
+      height: 84px;
+      border-radius: 24px;
       object-fit: cover;
       display: block;
+      margin: 0 auto 20px;
+      box-shadow: 0 14px 32px rgba(59, 91, 255, 0.22);
+      border: 1px solid var(--border);
     }
     .version-pill {
       display: inline-flex;
       align-items: center;
       gap: 8px;
-      padding: 6px 14px;
+      padding: 5px 14px;
       border-radius: 999px;
       background: var(--surface);
       border: 1px solid var(--border);
+      box-shadow: var(--shadow-sm);
       font-size: 13px;
       font-weight: 600;
       color: var(--primary);
-      margin-bottom: 18px;
+      margin-bottom: 16px;
     }
     .version-dot {
-      width: 8px;
-      height: 8px;
+      width: 7px;
+      height: 7px;
       border-radius: 50%;
       background: var(--green);
-      box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.18);
+      box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.2);
     }
     .hero h1 {
-      font-size: clamp(34px, 6vw, 54px);
+      font-size: clamp(30px, 6.2vw, 50px);
       font-weight: 800;
       letter-spacing: -0.03em;
-      line-height: 1.15;
-      margin-bottom: 18px;
+      line-height: 1.18;
+      margin-bottom: 14px;
     }
     .hero h1 span {
       background: linear-gradient(135deg, #3b5bff 0%, #818cf8 100%);
@@ -200,64 +179,106 @@
       -webkit-text-fill-color: transparent;
     }
     .hero p.lead {
-      max-width: 660px;
-      margin: 0 auto 32px;
-      font-size: clamp(16px, 2.2vw, 19px);
+      max-width: 620px;
+      margin: 0 auto 28px;
+      font-size: clamp(15px, 2.2vw, 17.5px);
       color: var(--muted);
     }
     .cta-row {
       display: flex;
       flex-wrap: wrap;
       justify-content: center;
-      gap: 14px;
-      margin-bottom: 22px;
+      gap: 12px;
+      margin-bottom: 24px;
     }
     .btn {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 9px;
-      padding: 15px 28px;
-      border-radius: 999px;
-      font-size: 16px;
+      gap: 8px;
+      padding: 14px 26px;
+      border-radius: 16px;
+      font-size: 15.5px;
       font-weight: 600;
       text-decoration: none;
-      transition: transform 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+      transition: transform 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
     }
     .btn-primary {
       background: linear-gradient(135deg, var(--primary), var(--accent));
       color: #fff;
-      box-shadow: 0 12px 30px rgba(59, 91, 255, 0.30);
+      box-shadow: 0 10px 26px rgba(59, 91, 255, 0.28);
     }
     .btn-primary:hover {
-      transform: translateY(-2px);
-      box-shadow: 0 16px 36px rgba(59, 91, 255, 0.38);
+      transform: translateY(-1px);
+      box-shadow: 0 14px 32px rgba(59, 91, 255, 0.35);
     }
     .btn-secondary {
       background: var(--surface);
       color: var(--text);
       border: 1px solid var(--border);
-      backdrop-filter: blur(14px);
+      box-shadow: var(--shadow-sm);
     }
-    .btn-secondary:hover { transform: translateY(-2px); }
+    .btn-secondary:hover { transform: translateY(-1px); }
 
-    .meta-row {
+    @media (max-width: 520px) {
+      .hero { padding: 38px 0 28px; }
+      .cta-row { flex-direction: column; align-items: stretch; max-width: 340px; margin: 0 auto 22px; }
+      .btn { width: 100%; }
+    }
+
+    /* Clean Meta Tags (no dangling middots!) */
+    .meta-tags {
       display: flex;
       flex-wrap: wrap;
       justify-content: center;
-      gap: 18px;
-      font-size: 13px;
+      gap: 8px;
+    }
+    .meta-tag {
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      font-size: 12.5px;
       color: var(--muted);
+      font-weight: 500;
+    }
+
+    /* Highlights Strip */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+      margin: 28px auto 8px;
+      max-width: 760px;
+    }
+    .stat-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 16px 12px;
+      text-align: center;
+      box-shadow: var(--shadow-sm);
+    }
+    .stat-val {
+      font-size: 22px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      color: var(--text);
+    }
+    .stat-label {
+      font-size: 12.5px;
+      color: var(--muted);
+      margin-top: 2px;
     }
 
     /* Sections */
-    section { padding: 48px 0; }
+    section { padding: 40px 0; }
     .section-head {
       text-align: center;
-      margin-bottom: 36px;
+      margin-bottom: 28px;
     }
     .section-kicker {
-      font-size: 12px;
+      font-size: 11.5px;
       font-weight: 700;
       letter-spacing: 0.12em;
       text-transform: uppercase;
@@ -265,57 +286,59 @@
       margin-bottom: 6px;
     }
     .section-head h2 {
-      font-size: clamp(24px, 4vw, 34px);
+      font-size: clamp(22px, 4vw, 30px);
       font-weight: 800;
       letter-spacing: -0.02em;
-      margin-bottom: 10px;
+      margin-bottom: 8px;
     }
     .section-head p {
       color: var(--muted);
-      max-width: 560px;
+      max-width: 540px;
       margin: 0 auto;
-      font-size: 15px;
+      font-size: 14.5px;
     }
 
     /* Bento Feature Grid */
     .bento {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 18px;
+      gap: 16px;
     }
-    @media (max-width: 900px) { .bento { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-    @media (max-width: 600px) { .bento { grid-template-columns: 1fr; } }
+    @media (max-width: 880px) { .bento { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 580px) { .bento { grid-template-columns: 1fr; } }
 
     .card {
       background: var(--surface);
-      backdrop-filter: blur(18px);
-      -webkit-backdrop-filter: blur(18px);
       border: 1px solid var(--border);
       border-radius: var(--radius);
-      padding: 26px;
-      box-shadow: var(--shadow);
-      transition: transform 0.22s ease;
+      padding: 22px;
+      box-shadow: var(--shadow-sm);
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
     }
-    .card:hover { transform: translateY(-3px); }
-    .card-badge {
+    .card:hover {
+      transform: translateY(-2px);
+      box-shadow: var(--shadow-md);
+    }
+    .card-icon {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      width: 44px;
-      height: 44px;
-      border-radius: 14px;
-      font-size: 21px;
-      background: rgba(59, 91, 255, 0.10);
-      margin-bottom: 16px;
+      width: 42px;
+      height: 42px;
+      border-radius: 13px;
+      background: var(--primary-soft);
+      color: var(--primary);
+      margin-bottom: 14px;
     }
     .card h3 {
-      font-size: 18px;
+      font-size: 17px;
       font-weight: 700;
-      margin-bottom: 8px;
+      margin-bottom: 6px;
     }
     .card p {
-      font-size: 14.5px;
+      font-size: 14px;
       color: var(--muted);
+      line-height: 1.65;
     }
 
     /* Source Pills */
@@ -323,60 +346,63 @@
       display: flex;
       flex-wrap: wrap;
       justify-content: center;
-      gap: 10px;
-      max-width: 860px;
+      gap: 9px;
+      max-width: 820px;
       margin: 0 auto;
     }
     .pill {
-      padding: 9px 16px;
-      border-radius: 999px;
+      padding: 8px 14px;
+      border-radius: 12px;
       background: var(--surface);
       border: 1px solid var(--border);
-      font-size: 14px;
+      font-size: 13.5px;
       font-weight: 600;
       color: var(--text);
-      backdrop-filter: blur(12px);
+      box-shadow: var(--shadow-sm);
     }
     .pill.highlight {
-      border-color: rgba(59, 91, 255, 0.35);
+      border-color: rgba(59, 91, 255, 0.32);
       color: var(--primary);
+      background: var(--primary-soft);
     }
 
-    /* Download & Install Card */
+    /* Download Box */
     .download-box {
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 30px;
-      padding: 36px 28px;
-      box-shadow: var(--shadow);
+      border-radius: 26px;
+      padding: 30px 26px;
+      box-shadow: var(--shadow-md);
       display: grid;
-      grid-template-columns: 1.2fr 1fr;
-      gap: 28px;
+      grid-template-columns: 1.25fr 1fr;
+      gap: 24px;
       align-items: center;
     }
-    @media (max-width: 780px) { .download-box { grid-template-columns: 1fr; } }
+    @media (max-width: 760px) {
+      .download-box { grid-template-columns: 1fr; padding: 24px 20px; }
+    }
     .step-list {
       list-style: none;
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 11px;
       margin-top: 14px;
     }
     .step-list li {
       display: flex;
       gap: 10px;
-      font-size: 14.5px;
+      font-size: 14px;
       color: var(--muted);
     }
     .step-num {
       flex-shrink: 0;
-      width: 24px;
-      height: 24px;
+      width: 22px;
+      height: 22px;
       border-radius: 50%;
-      background: rgba(59, 91, 255, 0.12);
+      background: var(--primary-soft);
       color: var(--primary);
       font-weight: 700;
-      font-size: 13px;
+      font-size: 12px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -387,54 +413,56 @@
     .credits-grid {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 12px;
+      gap: 11px;
     }
-    @media (max-width: 680px) { .credits-grid { grid-template-columns: 1fr; } }
+    @media (max-width: 660px) { .credits-grid { grid-template-columns: 1fr; } }
     .credit-item {
       display: flex;
       justify-content: space-between;
       align-items: center;
       gap: 12px;
-      padding: 16px 20px;
-      border-radius: 18px;
+      padding: 15px 18px;
+      border-radius: 16px;
       background: var(--surface);
       border: 1px solid var(--border);
       text-decoration: none;
       color: var(--text);
-      transition: border-color 0.2s, transform 0.2s;
+      box-shadow: var(--shadow-sm);
+      transition: border-color 0.18s, transform 0.18s;
     }
     .credit-item:hover {
       border-color: var(--primary);
-      transform: translateY(-2px);
+      transform: translateY(-1px);
     }
-    .credit-name { font-weight: 700; font-size: 15px; }
-    .credit-desc { font-size: 13px; color: var(--muted); }
-    .credit-arrow { color: var(--primary); font-weight: 700; }
+    .credit-name { font-weight: 700; font-size: 14.5px; }
+    .credit-desc { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+    .credit-arrow { color: var(--primary); font-weight: 700; font-size: 15px; }
 
     /* Footer */
     footer {
-      margin-top: 32px;
-      padding: 36px 0 56px;
+      margin-top: 24px;
+      padding: 28px 0 44px;
       border-top: 1px solid var(--border);
       text-align: center;
       color: var(--muted);
-      font-size: 13.5px;
+      font-size: 13px;
     }
     .disclaimer {
       max-width: 780px;
-      margin: 0 auto 18px;
-      padding: 16px 20px;
-      border-radius: 18px;
+      margin: 0 auto 16px;
+      padding: 14px 18px;
+      border-radius: 16px;
       background: var(--surface);
       border: 1px solid var(--border);
-      font-size: 13px;
+      font-size: 12.5px;
       line-height: 1.75;
+      text-align: left;
     }
     footer a { color: var(--primary); text-decoration: none; }
   </style>
 </head>
 <body>
-  <div class="ambient"></div>
+  <div class="top-glow"></div>
 
   <header>
     <nav class="nav-bar">
@@ -447,7 +475,9 @@
         <a href="#sources">应用源</a>
         <a href="#download">下载安装</a>
         <a href="#credits">开源致谢</a>
-        <a id="nav-download" class="nav-cta" href="https://github.com/yunyu614/lc-store/releases/latest">下载 APK</a>
+        <a class="nav-gh" href="https://github.com/yunyu614/lc-store" target="_blank" rel="noopener">
+          GitHub
+        </a>
       </div>
     </nav>
   </header>
@@ -455,9 +485,7 @@
   <main class="container">
     <!-- Hero -->
     <section class="hero">
-      <div class="hero-icon-wrap">
-        <img class="hero-icon" src="./icon.jpg" alt="LC Store 应用图标" />
-      </div>
+      <img class="hero-icon" src="./icon.jpg" alt="LC Store 应用图标" />
       <div>
         <span class="version-pill">
           <span class="version-dot"></span>
@@ -470,19 +498,32 @@
       </p>
       <div class="cta-row">
         <a id="hero-download" class="btn btn-primary" href="https://github.com/yunyu614/lc-store/releases/latest/download/LCStore-v2.1.0-release.apk">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
           <span id="hero-download-text">立即下载 Android 安装包</span>
         </a>
         <a class="btn btn-secondary" href="https://github.com/yunyu614/lc-store" target="_blank" rel="noopener">
           查看 GitHub 仓库
         </a>
       </div>
-      <div class="meta-row">
-        <span>支持 Android 8.0 及以上</span>
-        <span>·</span>
-        <span id="apk-size-text">安装包约 20.4 MB</span>
-        <span>·</span>
-        <span>零中转服务器 · 原包直连</span>
+      <div class="meta-tags">
+        <span class="meta-tag">Android 8.0+</span>
+        <span class="meta-tag" id="apk-size-text">安装包约 20.4 MB</span>
+        <span class="meta-tag">零中转 · 官方源直连</span>
+      </div>
+
+      <div class="stats-grid">
+        <div class="stat-card">
+          <div class="stat-val">32+</div>
+          <div class="stat-label">聚合应用与开源源</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-val">0 中转</div>
+          <div class="stat-label">纯客户端直连原包</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-val">5 种</div>
+          <div class="stat-label">安装引擎自由切换</div>
+        </div>
       </div>
     </section>
 
@@ -496,37 +537,49 @@
 
       <div class="bento">
         <div class="card">
-          <div class="card-badge">🔍</div>
+          <div class="card-icon">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          </div>
           <h3>32 源并行搜索对比</h3>
           <p>一次搜索同时覆盖小米、OPPO、vivo、TapTap、Google Play、酷安、豌豆荚、GitHub 等 32 个应用源，自动合并去重，一键对比各源版本与体积。</p>
         </div>
 
         <div class="card">
-          <div class="card-badge">⏪</div>
+          <div class="card-icon">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>
+          </div>
           <h3>跨源历史版本回退</h3>
           <p>新版广告多或不习惯？在应用详情页一键切换多个历史版本库与 GitHub 历史发行版，随时找回你最顺手的旧版本。</p>
         </div>
 
         <div class="card">
-          <div class="card-badge">🧩</div>
+          <div class="card-icon">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+          </div>
           <h3>独立「开源工坊」专区</h3>
           <p>聚合 GitHub、LSPosed 模块库、F-Droid、IzzyOnDroid、Codeberg 与 Gitee，支持 GitHub 账号授权登录，流畅发现并下载优质开源软件。</p>
         </div>
 
         <div class="card">
-          <div class="card-badge">🔄</div>
+          <div class="card-icon">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+          </div>
           <h3>启动自动查更新 & 智能忽略</h3>
           <p>打开应用自动在后台静默检查已装软件的新版本，支持单款忽略本次更新或永久忽略；自带 LC Store 本体新版提醒，升级一步到位。</p>
         </div>
 
         <div class="card">
-          <div class="card-badge">📦</div>
+          <div class="card-icon">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+          </div>
           <h3>换机应用清单导入导出</h3>
           <p>在「已安装」页面勾选常用软件一键导出清单，换新手机后导入清单并自由选择需要下载的应用，批量还原省时省力。</p>
         </div>
 
         <div class="card">
-          <div class="card-badge">✨</div>
+          <div class="card-icon">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg>
+          </div>
           <h3>液态玻璃质感 & 自动中文翻译</h3>
           <p>高透明悬浮玻璃底栏搭配浅色、深色与 AMOLED 纯黑主题；遇到英文应用介绍与更新日志自动翻译为中文，也可一键查看原文。</p>
         </div>
@@ -571,17 +624,17 @@
       <div class="download-box">
         <div>
           <div class="section-kicker">Download</div>
-          <h2 style="font-size: 28px; font-weight: 800; margin-bottom: 8px;">获取 LC Store 正式版</h2>
-          <p style="color: var(--muted); font-size: 15px;">
+          <h2 style="font-size: 25px; font-weight: 800; margin-bottom: 8px;">获取 LC Store 正式版</h2>
+          <p style="color: var(--muted); font-size: 14.5px;">
             支持系统标准安装、Shizuku 免 Root 静默安装、Dhizuku、Root 与第三方安装器，并支持安装后自动清理安装包。
           </p>
           <ul class="step-list">
-            <li><span class="step-num">1</span><span>点击右侧按钮下载最新正式签名 APK 安装包（适配 Android 8.0+）。</span></li>
+            <li><span class="step-num">1</span><span>点击按钮下载最新正式签名 APK 安装包（适配 Android 8.0 及以上）。</span></li>
             <li><span class="step-num">2</span><span>首次安装如遇系统提示，请允许「安装未知应用」权限即可顺利完成。</span></li>
             <li><span class="step-num">3</span><span>后续有新版发布时，打开 LC Store 将自动提示更新，无需反复手动找包。</span></li>
           </ul>
         </div>
-        <div style="text-align: center; display: flex; flex-direction: column; gap: 12px;">
+        <div style="text-align: center; display: flex; flex-direction: column; gap: 11px;">
           <a id="card-download" class="btn btn-primary" style="width: 100%;" href="https://github.com/yunyu614/lc-store/releases/latest/download/LCStore-v2.1.0-release.apk">
             立即下载正式版 APK
           </a>
@@ -676,7 +729,6 @@
   </footer>
 
   <script>
-    // Dynamically sync latest GitHub Release version, APK download link & file size
     (async () => {
       try {
         const res = await fetch("https://api.github.com/repos/yunyu614/lc-store/releases/latest", {
@@ -693,7 +745,6 @@
           document.getElementById("version-badge").textContent = `正式版 ${tag} · 免费开源`;
           document.getElementById("hero-download").href = apk.browser_download_url;
           document.getElementById("card-download").href = apk.browser_download_url;
-          document.getElementById("nav-download").href = apk.browser_download_url;
           document.getElementById("hero-download-text").textContent = `立即下载 ${tag} 安装包`;
           document.getElementById("apk-size-text").textContent = `安装包约 ${mb} MB`;
           document.getElementById("release-meta").textContent = `当前版本：${tag} · 正式签名版 (${mb} MB)`;
