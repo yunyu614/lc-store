@@ -64,7 +64,7 @@
 ## 安装与使用说明
 
 1. 支持 **Android 8.0 及以上**手机系统（支持 `arm64-v8a` / `armeabi-v7a`）。
-2. 前往 [官网下载页](https://yunyu614.github.io/lc-store/) 或 [GitHub Releases](https://github.com/yunyu614/lc-store/releases/latest) 下载 `LCStore-v2.1.0-release.apk` 并安装。
+2. 前往 [官网下载页](https://yunyu614.github.io/lc-store/) 或 [GitHub Releases](https://github.com/yunyu614/lc-store/releases/latest) 下载 `LCStore-v2.1.1-release.apk` 并安装。
 3. 首次打开请阅读用户协议与权限说明；如需下载安装软件，请按系统提示允许 LC Store「安装未知应用」。
 
 ---
