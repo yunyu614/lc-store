@@ -101,10 +101,28 @@ internal class MarketSourceRepositoryImpl(
     private val detailCache: AppDetailCache,
     private val githubCatalog: GithubRankingCatalog,
     private val customFdroid: com.lcstore.app.data.remote.fdroid.CustomFdroidSource,
+    private val health: com.lcstore.app.domain.repository.ChannelHealthRepository,
 ) : MarketSourceRepository {
     private val commentTargets = CommentTargetCache()
-    override suspend fun search(source: AppSource, keyword: String, page: Int): SearchPage =
-        withProxySource(source) { searchPage(source, keyword, page) }
+    override suspend fun search(source: AppSource, keyword: String, page: Int): SearchPage {
+        val status = health.statusOf(source)
+        if (status.isCircuitOpen()) {
+            throw MarketException(status.lastError ?: "该渠道暂时熔断，请稍后重试或前往渠道诊断页重置")
+        }
+        val start = System.currentTimeMillis()
+        return try {
+            val result = kotlinx.coroutines.withTimeout(9_500L) {
+                withProxySource(source) { searchPage(source, keyword, page) }
+            }
+            health.recordSuccess(source, (System.currentTimeMillis() - start).coerceAtLeast(1L))
+            result
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            health.recordFailure(source, error)
+            throw error
+        }
+    }
 
     private suspend fun searchPage(source: AppSource, keyword: String, page: Int): SearchPage = when (source) {
         AppSource.XIAOMI -> market.search(keyword, page)
@@ -264,7 +282,7 @@ internal class MarketSourceRepositoryImpl(
         AppSource.GHZS -> ghzs.detail(appId, packageName)
         AppSource.CODEBERG -> codeberg.detail(appId, packageName)
         AppSource.GITEE -> gitee.detail(appId, packageName)
-        AppSource.UPTODOWN -> uptodown.detail(appId, packageName)
+        AppSource.UPTODOWN -> uptodown.detail(appId, packageName, externalQuery)
     }
 
     override suspend fun appComments(source: AppSource, app: MarketAppInfo): AppComments = withProxySource(source) {
@@ -389,13 +407,16 @@ internal class MarketSourceRepositoryImpl(
         AppSource.FDROID_TUNA -> tuna.downloadMeta(app)
         AppSource.GITHUB, AppSource.GITLAB -> releases.downloadMeta(source, app)
         AppSource.LSPOSED -> lsposed.downloadMeta(app)
-        // 三个新源都只作为搜索/下载渠道，更新元数据回退小米解析。
-        AppSource.X360, AppSource.SHOUDJI, AppSource.HAIS -> market.downloadUpdateMeta(app.onXiaomi())
         AppSource.GOOGLE -> googleDelivery.downloadMeta(app)
         AppSource.APTOIDE -> aptoide.downloadMeta(app)
         AppSource.APKPURE -> apkPure.downloadMeta(app)
-        // 三个新源无更新协议，更新元数据回退小米解析。
-        AppSource.HULUXIA, AppSource.CCPLAY, AppSource.GHZS, AppSource.CODEBERG, AppSource.GITEE, AppSource.UPTODOWN -> market.downloadUpdateMeta(app.onXiaomi())
+        // 其余无独立更新协议的源：优先尝试源自身下载解析，失败再回退小米
+        AppSource.X360, AppSource.SHOUDJI, AppSource.HAIS,
+        AppSource.HULUXIA, AppSource.CCPLAY, AppSource.GHZS,
+        AppSource.CODEBERG, AppSource.GITEE, AppSource.UPTODOWN -> {
+            runCatching { resolveDownload(source, app, app.displayName) }
+                .getOrElse { market.downloadUpdateMeta(app.onXiaomi()) }
+        }
     }
 
     override suspend fun loadReconciledCachedUpdates(): List<MarketAppInfo> =

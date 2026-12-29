@@ -24,13 +24,22 @@ internal fun HttpClientConfig<*>.installSharedHttp() {
         storage = AcceptAllCookiesStorage()
     }
     install(HttpTimeout) {
-        requestTimeoutMillis = 60_000
-        connectTimeoutMillis = 15_000
-        socketTimeoutMillis = 30_000
+        requestTimeoutMillis = 22_000
+        connectTimeoutMillis = 8_000
+        socketTimeoutMillis = 15_000
     }
-    // 地铁/电梯里的一次瞬断不该把整次检查更新或搜索打成失败态；这些请求语义上都是幂等的
+    // 仅对偶发 5xx 或瞬时传输抖动做 1 次快速重试，避免不可达海外源把整次搜索/更新拖死
     install(HttpRequestRetry) {
-        retryOnExceptionOrServerErrors(maxRetries = 2)
-        exponentialDelay(base = 2.0, maxDelayMs = 4_000)
+        maxRetries = 1
+        retryIf { _, response ->
+            response.status.value in 500..599 && response.status.value != 501
+        }
+        retryOnExceptionIf { _, cause ->
+            cause is java.io.IOException &&
+                cause !is javax.net.ssl.SSLHandshakeException &&
+                cause !is java.net.UnknownHostException &&
+                cause !is java.net.ConnectException
+        }
+        exponentialDelay(base = 1.5, maxDelayMs = 1_500)
     }
 }

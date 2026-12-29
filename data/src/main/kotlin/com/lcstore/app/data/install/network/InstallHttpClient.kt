@@ -3,27 +3,38 @@ package com.lcstore.app.data.install.network
 import com.lcstore.app.data.platform.SourceProxyEngineFactory
 import com.lcstore.app.domain.repository.SourceProxyRepository
 import io.ktor.client.HttpClient
-import io.ktor.client.engine.cio.CIO
+import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpRequestRetry
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.HttpTimeoutConfig
 import io.ktor.client.plugins.cookies.AcceptAllCookiesStorage
 import io.ktor.client.plugins.cookies.HttpCookies
+import okhttp3.ConnectionPool
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
 
 internal class InstallHttpClient(proxy: SourceProxyRepository) {
-    val client = HttpClient(SourceProxyEngineFactory(CIO, proxy)) {
+    private val downloadOkHttp = OkHttpClient.Builder()
+        .connectionPool(ConnectionPool(12, 5, TimeUnit.MINUTES))
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(45, TimeUnit.SECONDS)
+        .writeTimeout(45, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
+        .build()
+
+    val client = HttpClient(SourceProxyEngineFactory(OkHttp, proxy, downloadOkHttp)) {
         expectSuccess = false
         install(HttpCookies) {
             storage = AcceptAllCookiesStorage()
         }
         install(HttpTimeout) {
             requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
-            connectTimeoutMillis = 20_000L
-            socketTimeoutMillis = 60_000L
+            connectTimeoutMillis = 15_000L
+            socketTimeoutMillis = 45_000L
         }
         install(HttpRequestRetry) {
-            retryOnExceptionOrServerErrors(maxRetries = 3)
-            exponentialDelay(base = 2.0, maxDelayMs = 8_000)
+            retryOnExceptionOrServerErrors(maxRetries = 2)
+            exponentialDelay(base = 2.0, maxDelayMs = 6_000)
         }
     }
 }

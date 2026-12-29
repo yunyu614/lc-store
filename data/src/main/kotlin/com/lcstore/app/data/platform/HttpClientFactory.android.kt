@@ -3,7 +3,22 @@ package com.lcstore.app.data.platform
 import com.lcstore.app.domain.repository.SourceProxyRepository
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
+import okhttp3.ConnectionPool
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
 
-/** Android 端沿用厂商风控要求的平台 TLS 栈。 */
-fun createAndroidHttpClient(proxy: SourceProxyRepository): HttpClient =
-    HttpClient(SourceProxyEngineFactory(OkHttp, proxy)) { installSharedHttp() }
+internal fun buildSharedOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
+    .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
+    .connectTimeout(10, TimeUnit.SECONDS)
+    .readTimeout(20, TimeUnit.SECONDS)
+    .writeTimeout(20, TimeUnit.SECONDS)
+    .retryOnConnectionFailure(true)
+    .build()
+
+/** Android 端统一采用调优后的 OkHttp + 平台 TLS 栈。 */
+fun createAndroidHttpClient(proxy: SourceProxyRepository): HttpClient {
+    val baseClient = buildSharedOkHttpClient()
+    return HttpClient(SourceProxyEngineFactory(OkHttp, proxy, baseClient)) {
+        installSharedHttp()
+    }
+}

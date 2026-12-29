@@ -76,6 +76,7 @@ import com.lcstore.app.ui.viewmodel.SearchUiState
 fun SearchScreen(
     state: SearchUiState,
     onBack: (() -> Unit)? = null,
+    onOpenChannelsNetwork: () -> Unit = {},
     onQueryChange: (String) -> Unit,
     onSearch: (String) -> Unit,
     onToggleSource: (AppSource) -> Unit,
@@ -248,24 +249,53 @@ fun SearchScreen(
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (state.isSearching) {
+            if (state.isSearching && state.results.isEmpty()) {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
-                            text = "正在并行检索 ${state.selectedSources.size} 个应用源…",
+                            text = "流式检索中（已完成 ${state.completedSources}/${state.totalSources.coerceAtLeast(state.selectedSources.size)} 源）…",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary,
                         )
                         ShimmerAppListSkeleton(count = 5)
                     }
                 }
-            } else if (state.results.isNotEmpty()) {
+            } else if (state.results.isNotEmpty() || state.sourceErrors.isNotEmpty()) {
                 item {
-                    Text(
-                        text = "聚合去重共 ${state.results.size} 个应用",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = if (state.isSearching) {
+                                    "已命中 ${state.results.size} 个应用 · 已完成 ${state.completedSources}/${state.totalSources} 源…"
+                                } else {
+                                    "聚合去重共 ${state.results.size} 个应用"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (state.isSearching) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            if (state.isSearching) {
+                                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                            }
+                        }
+                        if (state.sourceErrors.isNotEmpty()) {
+                            Surface(
+                                onClick = onOpenChannelsNetwork,
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f),
+                            ) {
+                                Text(
+                                    text = "${state.sourceErrors.size} 个渠道超时或不可达（${state.sourceErrors.keys.joinToString("、") { SourceCatalog.metaOf(it).shortTitle }}），点击配置代理或诊断 →",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                )
+                            }
+                        }
+                    }
                 }
                 items(state.results, key = { "${it.primary.packageName}:${it.primary.appId}:${it.primary.source.token}" }) { item ->
                     AggregatedAppResultCard(

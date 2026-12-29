@@ -142,6 +142,8 @@ import com.lcstore.app.data.download.MeteredDownloadRepository
 import com.lcstore.app.domain.repository.MeteredDownloadConfirmation
 import com.lcstore.app.data.store.FeaturePreferencesRepositoryImpl
 import com.lcstore.app.data.store.SourceProxyRepositoryImpl
+import com.lcstore.app.data.repository.ChannelHealthRepositoryImpl
+import com.lcstore.app.domain.repository.ChannelHealthRepository
 import com.lcstore.app.domain.repository.SourceProxyRepository
 import com.lcstore.app.domain.repository.FeaturePreferencesRepository
 import com.lcstore.app.domain.repository.DiscoveryRepository
@@ -160,6 +162,7 @@ import com.lcstore.app.domain.repository.CustomFdroidRepositories
 private val commonDataModule = module {
     singleOf(::FeaturePreferencesRepositoryImpl) { bind<FeaturePreferencesRepository>() }
     singleOf(::SourceProxyRepositoryImpl) { bind<SourceProxyRepository>() }
+    singleOf(::ChannelHealthRepositoryImpl) { bind<ChannelHealthRepository>() }
     singleOf(::DiscoveryRepositoryImpl) { bind<DiscoveryRepository>() }
     single<CoroutineScope> {
         // 数据层后台协程的最后防线：存储/IO 异常记录日志而不是崩溃整个进程
@@ -179,7 +182,7 @@ private val commonDataModule = module {
 
     singleOf(::AnonymousAccountRepositoryImpl) { bind<AccountRepository>() }
     single { com.lcstore.app.data.remote.releases.GithubReleaseMirror(get()) }
-    single<AppUpdateRepository> { AppUpdateRepositoryImpl(get(), get(), get()) }
+    single<AppUpdateRepository> { AppUpdateRepositoryImpl(get(), get(), get(), get()) }
     singleOf(::UpdateInfoCache)
     singleOf(::XiaomiClient)
     singleOf(::XiaomiHttpClient)
@@ -308,7 +311,7 @@ private val commonDataModule = module {
             x360 = get(), shoudji = get(), hais = get(), google = get(), googleDelivery = get(), detailCache = get(),
             githubCatalog = get(), googleHistory = get(), aptoide = get(), apkPure = get(),
             customFdroid = get(), game4399 = get(), huluxia = get(), ccplay = get(), ghzs = get(),
-            codeberg = get(), gitee = get(), uptodown = get(),
+            codeberg = get(), gitee = get(), uptodown = get(), health = get(),
         )
     }
 

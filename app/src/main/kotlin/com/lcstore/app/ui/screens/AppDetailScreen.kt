@@ -70,9 +70,15 @@ import com.lcstore.app.ui.components.AppIconCard
 import com.lcstore.app.ui.components.BentoCard
 import com.lcstore.app.ui.components.FormatUtils
 import com.lcstore.app.ui.components.SourcePill
+import com.lcstore.app.ui.liquid.LiquidActionButton
+import com.lcstore.app.ui.liquid.LiquidIconButton
+import com.lcstore.app.ui.liquid.LocalLiquidBackdrop
+import com.lcstore.app.ui.liquid.LocalLiquidQuality
+import com.lcstore.app.ui.liquid.liquidGlassSurface
 import com.lcstore.app.ui.model.SourceCatalog
 import com.lcstore.app.ui.theme.AmberGold
 import com.lcstore.app.ui.viewmodel.DetailUiState
+import com.kyant.shapes.RoundedRectangle
 
 @Composable
 fun AppDetailScreen(
@@ -83,6 +89,7 @@ fun AppDetailScreen(
     onDownload: (MarketAppInfo) -> Unit,
     onInstallDownloaded: (String) -> Unit,
     onLaunchApp: (String) -> Unit,
+    onSwitchSource: (MarketAppInfo) -> Unit = {},
     onLoadHistory: (AppSource?) -> Unit,
     onDownloadHistory: (AppSource, HistoricalVersion) -> Unit,
     onDownloadGithubRelease: (GithubRelease, String?) -> Unit,
@@ -103,50 +110,39 @@ fun AppDetailScreen(
         }
     }
 
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+    ) {
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding()
-            .navigationBarsPadding(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 36.dp),
+            .statusBarsPadding(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        // Top Floating Action Bar
+        // Top Floating Liquid Action Bar
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Surface(
+                LiquidIconButton(
+                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "返回",
                     onClick = onBack,
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surface,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "返回",
-                        modifier = Modifier.padding(10.dp).size(20.dp),
-                    )
-                }
+                )
                 if (app != null) {
                     SourcePill(source = app.source, showNewTag = true)
                 }
-                Surface(
+                LiquidIconButton(
+                    icon = if (state.isFavorite) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                    contentDescription = "收藏",
                     onClick = onToggleFavorite,
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surface,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                ) {
-                    Icon(
-                        imageVector = if (state.isFavorite) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                        contentDescription = "收藏",
-                        tint = if (state.isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(10.dp).size(20.dp),
-                    )
-                }
+                    tint = if (state.isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                )
             }
         }
 
@@ -255,6 +251,51 @@ fun AppDetailScreen(
                                 progress = { (progress / 100f).coerceIn(0f, 1f) },
                                 modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(999.dp)),
                             )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Cross-Source Alternatives Strip (1-tap switch between markets!)
+        if (state.alternatives.isNotEmpty()) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "跨源比价切换（共 ${state.alternatives.size + 1} 个可用源）",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(state.alternatives, key = { "${it.source.token}:${it.appId}" }) { alt ->
+                            Surface(
+                                onClick = { onSwitchSource(alt) },
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = androidx.compose.foundation.BorderStroke(
+                                    0.75.dp,
+                                    MaterialTheme.colorScheme.outlineVariant,
+                                ),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    SourcePill(source = alt.source)
+                                    Text(
+                                        text = buildString {
+                                            if (alt.versionName.isNotBlank()) append("v${alt.versionName}")
+                                            if (alt.apkSize > 0L) {
+                                                if (isNotEmpty()) append(" · ")
+                                                append(FormatUtils.formatSize(alt.apkSize))
+                                            }
+                                        }.ifBlank { "切换查看" },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -598,6 +639,62 @@ fun AppDetailScreen(
                 }
             }
         }
+    }
+
+    // Sticky Floating Liquid Glass Bottom Action Bar
+    if (app != null) {
+        val dl = downloadState
+        val isDark = MaterialTheme.colorScheme.background.red < 0.2f
+        val ctaLabel = when (dl?.phase) {
+            DownloadPhase.QUEUED -> "排队中…"
+            DownloadPhase.DOWNLOADING -> "下载中 ${dl.progress ?: 0}%"
+            DownloadPhase.FINALIZING -> "准备安装…"
+            DownloadPhase.INSTALLING -> "正在安装…"
+            DownloadPhase.DOWNLOADED -> "立即安装"
+            else -> "下载安装 (${FormatUtils.formatSize(app.apkSize)})"
+        }
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .liquidGlassSurface(
+                    backdrop = LocalLiquidBackdrop.current,
+                    shape = RoundedRectangle(26.dp),
+                    quality = LocalLiquidQuality.current,
+                    blurRadius = 12.dp,
+                    lensHeight = 14.dp,
+                    lensAmount = 22.dp,
+                    isDark = isDark,
+                )
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LiquidActionButton(
+                onClick = {
+                    when {
+                        dl?.isComplete == true -> onInstallDownloaded(app.packageName)
+                        else -> onDownload(app)
+                    }
+                },
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(Icons.Rounded.Download, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                Text(ctaLabel, color = Color.White, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            }
+            if (app.packageName.isNotBlank()) {
+                LiquidIconButton(
+                    icon = Icons.Rounded.OpenInNew,
+                    contentDescription = "打开应用",
+                    onClick = { onLaunchApp(app.packageName) },
+                    size = 46.dp,
+                )
+            }
+        }
+    }
     }
 
     previewScreenshotUrl?.let { url ->

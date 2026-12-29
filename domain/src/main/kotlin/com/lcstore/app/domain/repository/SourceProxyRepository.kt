@@ -1,6 +1,7 @@
 package com.lcstore.app.domain.repository
 
 import com.lcstore.app.domain.model.market.AppSource
+import kotlinx.coroutines.flow.Flow
 
 enum class ProxyProtocol { HTTP, SOCKS5 }
 
@@ -10,19 +11,49 @@ data class SourceProxySettings(
     val host: String = "127.0.0.1",
     val port: Int = 7890,
     val sources: Set<AppSource> = emptySet(),
+    val username: String = "",
+    val password: String = "",
+    val followSystemProxy: Boolean = false,
 ) {
-    val valid: Boolean get() = port in 1..65535 && (!enabled || sources.isNotEmpty()) &&
-        (host == "::1" || host.length in 1..253 && host.split('.').all(HostLabel::matches))
+    val valid: Boolean
+        get() = if (!enabled) {
+            port in 1..65535
+        } else if (followSystemProxy) {
+            sources.isNotEmpty()
+        } else {
+            port in 1..65535 && sources.isNotEmpty() && isValidHost(host)
+        }
 
     fun appliesTo(source: AppSource?): Boolean = enabled &&
-        (source in sources || source == AppSource.FDROID_TUNA && AppSource.FDROID in sources)
+        (source in sources || (source == AppSource.FDROID_TUNA && AppSource.FDROID in sources))
 
-    private companion object {
-        val HostLabel = Regex("[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?")
+    companion object {
+        private val HostLabel = Regex("[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?")
+
+        val defaultOverseasSources: Set<AppSource> = setOf(
+            AppSource.GOOGLE,
+            AppSource.GITHUB,
+            AppSource.GITLAB,
+            AppSource.FDROID,
+            AppSource.IZZYONDROID,
+            AppSource.APKPURE,
+            AppSource.APTOIDE,
+            AppSource.UPTODOWN,
+            AppSource.CODEBERG,
+            AppSource.LSPOSED,
+        )
+
+        fun isValidHost(raw: String): Boolean {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty() || trimmed.length > 253) return false
+            if (trimmed == "::1" || trimmed.contains(':')) return true
+            return trimmed.split('.').all(HostLabel::matches)
+        }
     }
 }
 
 interface SourceProxyRepository {
     suspend fun current(): SourceProxySettings
     suspend fun save(settings: SourceProxySettings)
+    fun observe(): Flow<SourceProxySettings>
 }

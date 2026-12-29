@@ -56,11 +56,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.lcstore.app.domain.model.market.AppSource
+import com.lcstore.app.domain.repository.ChannelHealthLevel
 import com.lcstore.app.ui.model.SourceCatalog
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeEffect
-import dev.chrisbanes.haze.materials.CupertinoMaterials
-import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
 import java.util.Locale
 
 @Composable
@@ -299,188 +296,40 @@ data class NavTabItem(
     val badgeCount: Int = 0,
 )
 
-@OptIn(ExperimentalHazeMaterialsApi::class)
 @Composable
-fun FloatingLiquidGlassDock(
-    items: List<NavTabItem>,
-    selectedRoute: String,
-    hazeState: HazeState,
-    onSelect: (String) -> Unit,
+fun ChannelHealthBadge(
+    level: ChannelHealthLevel,
+    latencyMs: Long = 0L,
     modifier: Modifier = Modifier,
 ) {
-    val isDark = MaterialTheme.colorScheme.background.red < 0.2f
-    val capsuleBorder = Brush.verticalGradient(
-        colors = if (isDark) {
-            listOf(Color.White.copy(alpha = 0.20f), Color.White.copy(alpha = 0.05f))
-        } else {
-            listOf(Color.White.copy(alpha = 0.78f), Color.Black.copy(alpha = 0.06f))
-        },
-    )
-    // High-transparency Liquid Glass tint so underlying content remains clearly visible
-    val capsuleFill = if (isDark) {
-        Color(0xFF121620).copy(alpha = 0.16f)
-    } else {
-        Color.White.copy(alpha = 0.14f)
+    val (color, label) = when (level) {
+        ChannelHealthLevel.HEALTHY -> Color(0xFF10B981) to if (latencyMs > 0) "${latencyMs}ms" else "正常"
+        ChannelHealthLevel.SLOW -> Color(0xFFF59E0B) to if (latencyMs > 0) "${latencyMs}ms" else "较慢"
+        ChannelHealthLevel.NEEDS_PROXY -> Color(0xFFEF4444) to "需代理"
+        ChannelHealthLevel.RATE_LIMITED -> Color(0xFFF97316) to "限流"
+        ChannelHealthLevel.DEGRADED -> Color(0xFFEF4444) to "异常"
+        ChannelHealthLevel.CIRCUIT_OPEN -> Color(0xFFDC2626) to "已熔断"
+        ChannelHealthLevel.UNKNOWN -> MaterialTheme.colorScheme.outline to "未测"
     }
-    val bubbleFill = if (isDark) {
-        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.05f)))
-    } else {
-        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.42f), Color(0xFFF2F5FC).copy(alpha = 0.20f)))
-    }
-    val bubbleBorder = if (isDark) {
-        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.05f)))
-    } else {
-        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.85f), Color.White.copy(alpha = 0.18f)))
-    }
-    val hazeStyle = CupertinoMaterials.ultraThin()
-    val pillShape = RoundedCornerShape(32.dp)
-
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(64.dp)
-                .shadow(
-                    elevation = 4.dp,
-                    shape = pillShape,
-                    ambientColor = Color.Black.copy(alpha = 0.03f),
-                    spotColor = Color.Black.copy(alpha = 0.05f),
-                )
-                .clip(pillShape)
-                .hazeEffect(state = hazeState, style = hazeStyle)
-                .background(capsuleFill)
-                .border(0.75.dp, capsuleBorder, pillShape)
-                .padding(horizontal = 6.dp, vertical = 5.dp),
-        ) {
-            val count = items.size.coerceAtLeast(1)
-            val slotWidth = maxWidth / count
-            val selectedIndex = items.indexOfFirst { it.route == selectedRoute }.coerceAtLeast(0)
-            val indicatorOffset by animateDpAsState(
-                targetValue = slotWidth * selectedIndex,
-                animationSpec = spring(dampingRatio = 0.78f, stiffness = 440f),
-                label = "dockBubbleOffset",
-            )
-            val bubbleShape = RoundedCornerShape(27.dp)
-
-            // Physics-gliding Liquid Glass active bubble
-            Box(
-                modifier = Modifier
-                    .offset(x = indicatorOffset)
-                    .width(slotWidth)
-                    .height(54.dp)
-                    .clip(bubbleShape)
-                    .background(bubbleFill)
-                    .border(0.75.dp, bubbleBorder, bubbleShape),
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                items.forEach { item ->
-                    val selected = item.route == selectedRoute
-                    val iconTint by animateColorAsState(
-                        targetValue = if (selected) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.74f)
-                        },
-                        label = "glassIconTint",
-                    )
-                    val iconScale by animateFloatAsState(
-                        targetValue = if (selected) 1.07f else 1f,
-                        animationSpec = spring(dampingRatio = 0.68f, stiffness = 480f),
-                        label = "dockIconScale",
-                    )
-
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(54.dp)
-                            .clip(bubbleShape)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                            ) { onSelect(item.route) },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(
-                            modifier = Modifier.graphicsLayer {
-                                scaleX = iconScale
-                                scaleY = iconScale
-                            },
-                        ) {
-                            Icon(
-                                imageVector = if (selected) item.selectedIcon else item.icon,
-                                contentDescription = item.label,
-                                tint = iconTint,
-                                modifier = Modifier.size(24.dp),
-                            )
-                            if (item.badgeCount > 0) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .size(8.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.secondary),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalHazeMaterialsApi::class)
-@Composable
-fun FrostedPillToast(
-    message: String,
-    hazeState: HazeState,
-    modifier: Modifier = Modifier,
-) {
-    val isDark = MaterialTheme.colorScheme.background.red < 0.2f
-    val shape = RoundedCornerShape(999.dp)
-    val fill = if (isDark) Color(0xFF1A202E).copy(alpha = 0.84f) else Color.White.copy(alpha = 0.86f)
-    val border = if (isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.07f)
-
     Row(
         modifier = modifier
-            .padding(horizontal = 24.dp)
-            .shadow(
-                elevation = 10.dp,
-                shape = shape,
-                ambientColor = Color.Black.copy(alpha = 0.08f),
-                spotColor = Color.Black.copy(alpha = 0.10f),
-            )
-            .clip(shape)
-            .hazeEffect(state = hazeState, style = CupertinoMaterials.thin())
-            .background(fill)
-            .border(0.75.dp, border, shape)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .clip(RoundedCornerShape(999.dp))
+            .background(color.copy(alpha = 0.14f))
+            .padding(horizontal = 8.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Box(
             modifier = Modifier
-                .size(7.dp)
+                .size(6.dp)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primary),
+                .background(color),
         )
         Text(
-            text = message,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = color,
+            maxLines = 1,
         )
     }
 }

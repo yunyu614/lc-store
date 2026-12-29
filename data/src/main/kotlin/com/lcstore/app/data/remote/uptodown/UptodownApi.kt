@@ -52,9 +52,28 @@ internal class UptodownApi(private val client: HttpClient) {
         return SearchPage(entries.map { it.app }, hasMore = false)
     }
 
-    suspend fun detail(appId: Long, packageName: String): AppDetail {
-        val cached = readCache(appId)
-            ?: throw MarketException("未找到 Uptodown 应用详情")
+    suspend fun detail(appId: Long, packageName: String, externalQuery: String? = null): AppDetail {
+        val cached = readCache(appId) ?: externalQuery?.takeIf { it.startsWith("http") }?.let { url ->
+            CachedEntry(
+                app = MarketAppInfo(
+                    appId = appId,
+                    packageName = packageName,
+                    displayName = packageName.substringAfterLast('.'),
+                    publisherName = "Uptodown",
+                    icon = "",
+                    versionName = "Latest",
+                    versionCode = 1L,
+                    apkSize = 0L,
+                    ratingScore = 0.0,
+                    category = "Uptodown",
+                    downloadCount = 0L,
+                    openLink = url,
+                    source = AppSource.UPTODOWN,
+                ),
+                detailUrl = url,
+                summary = "",
+            )
+        } ?: throw MarketException("未找到 Uptodown 应用详情，请重新搜索")
         val response = runCatching {
             client.get(cached.detailUrl) {
                 header(HttpHeaders.UserAgent, UserAgent)
@@ -101,8 +120,9 @@ internal class UptodownApi(private val client: HttpClient) {
     }
 
     suspend fun downloadMeta(app: MarketAppInfo): DownloadMeta {
-        val cached = readCache(app.appId)
-            ?: throw MarketException("Uptodown 下载信息已过期，请重新搜索")
+        val cached = readCache(app.appId) ?: app.openLink.takeIf { it.startsWith("http") }?.let { url ->
+            CachedEntry(app = app, detailUrl = url, summary = app.changeLog)
+        } ?: throw MarketException("Uptodown 下载信息已过期，请重新搜索")
         val dlPageUrl = cached.detailUrl.trimEnd('/') + "/download"
         val response = client.get(dlPageUrl) {
             header(HttpHeaders.UserAgent, UserAgent)
@@ -173,6 +193,7 @@ internal class UptodownApi(private val client: HttpClient) {
                 category = "Uptodown",
                 downloadCount = 0L,
                 changeLog = summary,
+                openLink = detailUrl,
                 source = AppSource.UPTODOWN,
             )
             results += CachedEntry(app = app, detailUrl = detailUrl, summary = summary)

@@ -1,7 +1,10 @@
 package com.lcstore.app.data.repository
 
+import com.lcstore.app.data.platform.withProxySource
+import com.lcstore.app.data.remote.releases.GithubTokenHolder
 import com.lcstore.app.data.remote.releases.ReleaseApkInspector
 import com.lcstore.app.domain.exception.MarketException
+import com.lcstore.app.domain.model.market.AppSource
 import com.lcstore.app.domain.model.update.AppUpdateInfo
 import com.lcstore.app.domain.repository.AppUpdateRepository
 import io.ktor.client.HttpClient
@@ -9,54 +12,58 @@ import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.coroutines.CancellationException
 
 /**
- * Reads the app's own public release feed. The release asset is inspected only when its name does
- * not already carry a versionCode, so a check normally costs one API request.
+ * Reads the app's own public release feed via unified HttpClient + SourceProxyEngine + GitHub Token.
  */
 internal class AppUpdateRepositoryImpl(
     private val client: HttpClient,
     private val inspector: ReleaseApkInspector,
     private val mirror: com.lcstore.app.data.remote.releases.GithubReleaseMirror? = null,
+    private val tokenHolder: GithubTokenHolder? = null,
 ) : AppUpdateRepository {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true; coerceInputValues = true }
 
-    override suspend fun latest(): AppUpdateInfo? {
+    override suspend fun latest(): AppUpdateInfo? = withProxySource(AppSource.GITHUB) {
+        val token = tokenHolder?.token?.takeIf { it.isNotBlank() }
         val response = client.get(LATEST_RELEASE_URL) {
             header(HttpHeaders.UserAgent, "LCStore")
             header(HttpHeaders.Accept, "application/vnd.github+json")
             header("X-GitHub-Api-Version", "2022-11-28")
+            if (token != null) {
+                header(HttpHeaders.Authorization, "Bearer $token")
+            }
         }
-        if (response.status.value == 404) return null
+        if (response.status.value == 404) return@withProxySource null
         if (response.status.value == 403 || response.status.value == 429) {
-            throw MarketException("GitHub 请求次数已达上限，请稍后重试")
+            throw MarketException("GitHub 请求次数已达上限，请登录后重试")
         }
         if (response.status.value !in 200..299) {
             throw MarketException("检查更新失败：HTTP ${response.status.value}")
         }
         val release = json.decodeFromString<GithubRelease>(response.bodyAsText())
-        if (release.draft || release.prerelease) return null
+        if (release.draft || release.prerelease) return@withProxySource null
         val asset = release.assets
             .filter { it.name.endsWith(".apk", ignoreCase = true) }
             .filterNot { Regex("(?i)(debug|unsigned|unaligned)").containsMatchIn(it.name) }
             .maxByOrNull { if (it.name.contains("lcstore", ignoreCase = true)) 1 else 0 }
-            ?: return null
+            ?: return@withProxySource null
         val tagVersion = release.tagNamed.removePrefix("v").removePrefix("V")
         val assetCode = VERSION_CODE_IN_ASSET.find(asset.name)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
         val downloadUrl = mirror?.map(asset.browserDownloadUrl) ?: asset.browserDownloadUrl
         val identity = if (assetCode > 0L) null else inspect(downloadUrl, asset.size)
-        val versionCode = assetCode.takeIf { it > 0L } ?: identity?.versionCode ?: return null
-        return AppUpdateInfo(
+        val versionCode = assetCode.takeIf { it > 0L } ?: identity?.versionCode ?: 0L
+        AppUpdateInfo(
             versionName = identity?.versionName?.takeIf { it.isNotBlank() } ?: tagVersion,
             versionCode = versionCode,
             changelog = release.body.orEmpty(),
             releaseUrl = release.htmlUrl,
             assetName = asset.name,
-            downloadUrl = asset.browserDownloadUrl,
+            downloadUrl = downloadUrl,
             size = asset.size.takeIf { it > 0L } ?: identity?.size ?: 0L,
         )
     }
@@ -97,8 +104,8 @@ internal class AppUpdateRepositoryImpl(
     )
 
     private companion object {
-        const val LATEST_RELEASE_URL = "https://api.github.com/repos/BeiChen-CN/LCStore/releases/latest"
+        const val LATEST_RELEASE_URL = "https://api.github.com/repos/yunyu614/lc-store/releases/latest"
         val VERSION_CODE_IN_ASSET = Regex("""-(\d+)\.apk$""", RegexOption.IGNORE_CASE)
-        const val PROBE_URL = "https://github.com/LCStore/LCStore/releases/download/x/y.apk"
+        const val PROBE_URL = "https://github.com/yunyu614/lc-store/releases/download/x/y.apk"
     }
 }

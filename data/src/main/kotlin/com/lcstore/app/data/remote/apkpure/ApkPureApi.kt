@@ -19,6 +19,18 @@ import io.ktor.http.contentType
 import io.ktor.utils.io.readAvailable
 
 internal class ApkPureApi(private val http: HttpClient) {
+    // 复用共享传输引擎，避免每次请求重复创建和销毁 HttpClient
+    private val htmlClient: HttpClient by lazy {
+        HttpClient(http.engine) {
+            followRedirects = false
+            expectSuccess = false
+            install(HttpTimeout) {
+                requestTimeoutMillis = 12_000
+                connectTimeoutMillis = 6_000
+                socketTimeoutMillis = 10_000
+            }
+        }
+    }
     suspend fun search(keyword: String, page: Int): SearchPage {
         val query = keyword.trim()
         if (query.isEmpty() || page !in 0 until PAGE_LIMIT) return SearchPage(emptyList(), false)
@@ -59,60 +71,47 @@ internal class ApkPureApi(private val http: HttpClient) {
         page: Int = 1,
         listingPackage: String? = null,
     ): String {
-        // 仅复用传输引擎。请求不继承共享客户端的 Cookie、鉴权、重试或重定向插件。
-        val client = HttpClient(http.engine) {
-            followRedirects = false
-            expectSuccess = false
-            install(HttpTimeout) {
-                requestTimeoutMillis = 15_000
-                connectTimeoutMillis = 10_000
-                socketTimeoutMillis = 10_000
-            }
-        }
-        try {
-            var target = url
-            while (true) {
-                val html = client.prepareGet(target) {
-                    accept(ContentType.Text.Html)
-                    if (query != null) {
-                        parameter("q", query)
-                        if (page > 1) parameter("page", page)
-                    }
-                }.execute { response ->
-                    val status = response.status.value
-                    if (response.headers["Cf-Mitigated"].equals("challenge", ignoreCase = true)) {
-                        throw MarketException("APKPure request blocked by a challenge (HTTP $status)")
-                    }
-                    // 官网更名后旧详情链接会重定向一次，只允许同站、同包名的新详情页。
-                    if (listingPackage != null && target == url && status in REDIRECTS) {
-                        val next = resultListing(response.headers[HttpHeaders.Location])
-                        if (next != null && next.packageName == listingPackage && next.url != target) {
-                            target = next.url
-                            return@execute null
-                        }
-                    }
-                    if (status != 200) throw MarketException("APKPure request failed: HTTP $status")
-                    if (response.contentType()?.withoutParameters() != ContentType.Text.Html) {
-                        throw MarketException("Invalid APKPure response content type")
-                    }
-                    if ((response.contentLength() ?: 0) > MAX_HTML_BYTES) {
-                        throw MarketException("APKPure response is too large")
-                    }
-                    val channel = response.bodyAsChannel()
-                    val bytes = ByteArray(MAX_HTML_BYTES + 1)
-                    var size = 0
-                    while (size < bytes.size) {
-                        val read = channel.readAvailable(bytes, size, bytes.size - size)
-                        if (read < 0) break
-                        size += read
-                    }
-                    if (size > MAX_HTML_BYTES) throw MarketException("APKPure response is too large")
-                    bytes.decodeToString(endIndex = size)
+        val client = htmlClient
+        var target = url
+        while (true) {
+            val html = client.prepareGet(target) {
+                accept(ContentType.Text.Html)
+                if (query != null) {
+                    parameter("q", query)
+                    if (page > 1) parameter("page", page)
                 }
-                if (html != null) return html
+            }.execute { response ->
+                val status = response.status.value
+                if (response.headers["Cf-Mitigated"].equals("challenge", ignoreCase = true)) {
+                    throw MarketException("APKPure 触发 Cloudflare 人机验证 (HTTP $status)，建议切换其他应用源")
+                }
+                // 官网更名后旧详情链接会重定向一次，只允许同站、同包名的新详情页。
+                if (listingPackage != null && target == url && status in REDIRECTS) {
+                    val next = resultListing(response.headers[HttpHeaders.Location])
+                    if (next != null && next.packageName == listingPackage && next.url != target) {
+                        target = next.url
+                        return@execute null
+                    }
+                }
+                if (status != 200) throw MarketException("APKPure request failed: HTTP $status")
+                if (response.contentType()?.withoutParameters() != ContentType.Text.Html) {
+                    throw MarketException("Invalid APKPure response content type")
+                }
+                if ((response.contentLength() ?: 0) > MAX_HTML_BYTES) {
+                    throw MarketException("APKPure response is too large")
+                }
+                val channel = response.bodyAsChannel()
+                val bytes = ByteArray(MAX_HTML_BYTES + 1)
+                var size = 0
+                while (size < bytes.size) {
+                    val read = channel.readAvailable(bytes, size, bytes.size - size)
+                    if (read < 0) break
+                    size += read
+                }
+                if (size > MAX_HTML_BYTES) throw MarketException("APKPure response is too large")
+                bytes.decodeToString(endIndex = size)
             }
-        } finally {
-            client.close()
+            if (html != null) return html
         }
     }
 

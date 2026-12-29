@@ -24,20 +24,36 @@ import java.util.concurrent.TimeUnit
 
 /** gplayapi 自行发起匿名会话、详情和交付请求。逐次选路，切换代理时保留设备和会话。 */
 internal class GooglePlayTransport(private val repository: SourceProxyRepository) : HttpEngine {
-    private val client = OkHttpClient.Builder().callTimeout(120, TimeUnit.SECONDS).build()
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
+        .callTimeout(35, TimeUnit.SECONDS)
+        .build()
     private val direct = OkHttpEngine(client)
     private var proxied: Pair<SourceProxySettings, OkHttpEngine>? = null
 
     override suspend fun execute(request: PlayRequest): HttpResponse {
         val settings = repository.current()
-        val engine = if (settings.appliesTo(AppSource.GOOGLE)) proxyEngine(settings) else direct
+        val engine = if (settings.appliesTo(AppSource.GOOGLE) && !settings.followSystemProxy) {
+            proxyEngine(settings)
+        } else {
+            direct
+        }
         return engine.execute(request)
     }
 
     private fun proxyEngine(settings: SourceProxySettings): OkHttpEngine = synchronized(this) {
         val cached = proxied
         if (cached != null && cached.first == settings) return cached.second
-        val engine = OkHttpEngine(client.newBuilder().proxy(settings.toJavaProxy()).build())
+        val builder = client.newBuilder().proxy(settings.toJavaProxy())
+        if (settings.protocol == com.lcstore.app.domain.repository.ProxyProtocol.HTTP && settings.username.isNotBlank()) {
+            val credential = okhttp3.Credentials.basic(settings.username, settings.password)
+            builder.proxyAuthenticator { _, response ->
+                if (response.request.header("Proxy-Authorization") != null) null
+                else response.request.newBuilder().header("Proxy-Authorization", credential).build()
+            }
+        }
+        val engine = OkHttpEngine(builder.build())
         proxied = settings to engine
         engine
     }

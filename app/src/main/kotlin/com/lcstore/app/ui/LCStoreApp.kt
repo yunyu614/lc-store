@@ -43,6 +43,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.ui.draw.clip
 import com.lcstore.app.domain.model.installer.InstallerMode
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -57,15 +58,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.lcstore.app.domain.model.download.DownloadPhase
 import com.lcstore.app.domain.model.install.InstallUserAction
 import com.lcstore.app.domain.model.market.MarketAppInfo
-import com.lcstore.app.ui.components.FloatingLiquidGlassDock
 import com.lcstore.app.ui.components.FormatUtils
-import com.lcstore.app.ui.components.FrostedPillToast
 import com.lcstore.app.ui.components.NavTabItem
+import com.lcstore.app.ui.liquid.LiquidGlassDock
+import com.lcstore.app.ui.liquid.LiquidMiniDownloadBar
+import com.lcstore.app.ui.liquid.LiquidToastPill
+import com.lcstore.app.ui.liquid.LocalLiquidBackdrop
+import com.lcstore.app.ui.liquid.LocalLiquidQuality
 import com.lcstore.app.ui.screens.AboutScreen
 import com.lcstore.app.ui.screens.AppDetailScreen
 import com.lcstore.app.ui.screens.CategoryScreen
+import com.lcstore.app.ui.screens.ChannelsAndNetworkScreen
 import com.lcstore.app.ui.screens.DiscoverScreen
 import com.lcstore.app.ui.screens.DownloadsSubScreen
 import com.lcstore.app.ui.screens.FavoritesSubScreen
@@ -76,8 +84,6 @@ import com.lcstore.app.ui.screens.OpenSourceScreen
 import com.lcstore.app.ui.screens.UpdatesSubScreen
 import com.lcstore.app.ui.theme.LCStoreTheme
 import com.lcstore.app.ui.viewmodel.LCStoreViewModel
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
 import org.koin.androidx.compose.koinViewModel
 
 private object Routes {
@@ -93,6 +99,7 @@ private enum class OverlayPage {
     DOWNLOADS,
     FAVORITES,
     INSTALLED,
+    CHANNELS_NETWORK,
     ABOUT,
 }
 
@@ -125,12 +132,24 @@ fun LCStoreApp(
     val selfUpdate by viewModel.selfUpdate.collectAsStateWithLifecycle()
     val repoPendingAction by viewModel.pendingUserAction.collectAsStateWithLifecycle()
     val installerAlert by viewModel.installerAlert.collectAsStateWithLifecycle()
+    val channelHealth by viewModel.channelHealth.collectAsStateWithLifecycle()
+    val isProbingChannels by viewModel.isProbingChannels.collectAsStateWithLifecycle()
+    val proxySettings by viewModel.proxySettings.collectAsStateWithLifecycle()
+    val featureSettings by viewModel.featureSettings.collectAsStateWithLifecycle()
+    val diagnosticLogState by viewModel.diagnosticLogState.collectAsStateWithLifecycle()
 
     var selectedTab by rememberSaveable { mutableStateOf(Routes.DISCOVER) }
     val overlayStack = remember { mutableStateListOf<OverlayPage>() }
     val snackbarHostState = remember { SnackbarHostState() }
     val uiScope = rememberCoroutineScope()
-    val hazeState = rememberHazeState()
+    val backdrop = rememberLayerBackdrop()
+
+    LaunchedEffect(selectedTab) {
+        when (selectedTab) {
+            Routes.CATEGORY -> viewModel.ensureCategoryLoaded()
+            Routes.OPEN_SOURCE -> viewModel.ensureOpenSourceLoaded()
+        }
+    }
 
     LaunchedEffect(toastMessage) {
         val msg = toastMessage ?: return@LaunchedEffect
@@ -158,16 +177,21 @@ fun LCStoreApp(
         onConsumeDeepLink()
     }
 
-    BackHandler(enabled = overlayStack.isNotEmpty() || (selectedTab == Routes.DISCOVER && searchState.isSearchActive)) {
+    fun popOverlay() {
         if (overlayStack.isNotEmpty()) {
-            overlayStack.removeAt(overlayStack.lastIndex)
-        } else if (selectedTab == Routes.DISCOVER && searchState.isSearchActive) {
-            viewModel.setSearchActive(false)
+            val popped = overlayStack.removeAt(overlayStack.lastIndex)
+            if (popped == OverlayPage.DETAIL) {
+                viewModel.popAppDetail()
+            }
         }
     }
 
-    fun popOverlay() {
-        if (overlayStack.isNotEmpty()) overlayStack.removeAt(overlayStack.lastIndex)
+    BackHandler(enabled = overlayStack.isNotEmpty() || (selectedTab == Routes.DISCOVER && searchState.isSearchActive)) {
+        if (overlayStack.isNotEmpty()) {
+            popOverlay()
+        } else if (selectedTab == Routes.DISCOVER && searchState.isSearchActive) {
+            viewModel.setSearchActive(false)
+        }
     }
 
     fun openDetail(app: MarketAppInfo) {
@@ -211,13 +235,27 @@ fun LCStoreApp(
 
         val currentOverlay = overlayStack.lastOrNull()
         val showBottomDock = currentOverlay == null && !(selectedTab == Routes.DISCOVER && searchState.isSearchActive)
+        val activeDownloads = remember(downloadStates) {
+            downloadStates.values.filter {
+                it.phase in setOf(
+                    DownloadPhase.QUEUED,
+                    DownloadPhase.DOWNLOADING,
+                    DownloadPhase.FINALIZING,
+                    DownloadPhase.INSTALLING,
+                )
+            }
+        }
 
-        Box(modifier = Modifier.fillMaxSize()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .hazeSource(state = hazeState),
-            ) {
+        CompositionLocalProvider(
+            LocalLiquidBackdrop provides backdrop,
+            LocalLiquidQuality provides settingsState.liquidGlassQuality,
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .layerBackdrop(backdrop),
+                ) {
                 AnimatedContent(
                     targetState = currentOverlay,
                     transitionSpec = {
@@ -242,6 +280,7 @@ fun LCStoreApp(
                                 onDownload = { viewModel.startDownload(it) },
                                 onInstallDownloaded = viewModel::installDownloaded,
                                 onLaunchApp = viewModel::launchInstalledApp,
+                                onSwitchSource = { alt -> viewModel.openAppDetail(alt, replaceCurrent = true) },
                                 onLoadHistory = viewModel::loadHistoricalVersions,
                                 onDownloadHistory = viewModel::downloadHistoricalVersion,
                                 onDownloadGithubRelease = viewModel::downloadGithubRelease,
@@ -335,6 +374,26 @@ fun LCStoreApp(
                             },
                         )
 
+                        OverlayPage.CHANNELS_NETWORK -> ChannelsAndNetworkScreen(
+                            healthStates = channelHealth,
+                            isProbing = isProbingChannels,
+                            proxySettings = proxySettings,
+                            featureSettings = featureSettings,
+                            diagnosticLogState = diagnosticLogState,
+                            selectedSearchSources = searchState.selectedSources,
+                            onBack = ::popOverlay,
+                            onProbeAll = viewModel::probeAllChannels,
+                            onProbeSingle = viewModel::probeChannel,
+                            onResetAllCircuits = viewModel::resetAllChannelCircuits,
+                            onToggleSearchSource = viewModel::toggleSearchSource,
+                            onSaveProxy = viewModel::saveProxySettings,
+                            onApplyOverseasPreset = viewModel::applyOverseasProxyPreset,
+                            onSetFdroidMirror = viewModel::setFdroidMirror,
+                            onSetGithubMirror = viewModel::setGithubReleaseMirror,
+                            onSetDiagnosticLogEnabled = viewModel::setDiagnosticLogEnabled,
+                            onClearDiagnosticLogs = viewModel::clearDiagnosticLogs,
+                        )
+
                         OverlayPage.ABOUT -> AboutScreen(onBack = ::popOverlay)
 
                         null -> {
@@ -350,6 +409,8 @@ fun LCStoreApp(
                                     Routes.DISCOVER -> DiscoverScreen(
                                         state = discoverState,
                                         searchState = searchState,
+                                        proxyEnabled = proxySettings.enabled,
+                                        onOpenChannelsNetwork = { overlayStack.add(OverlayPage.CHANNELS_NETWORK) },
                                         onSelectSource = viewModel::selectDiscoverSource,
                                         onRefresh = viewModel::refreshDiscover,
                                         onLoadMore = viewModel::loadMoreDiscover,
@@ -417,7 +478,16 @@ fun LCStoreApp(
                                             viewModel.loadInstalledApps()
                                             overlayStack.add(OverlayPage.INSTALLED)
                                         },
+                                        onOpenChannelsNetwork = { overlayStack.add(OverlayPage.CHANNELS_NETWORK) },
                                         onOpenAbout = { overlayStack.add(OverlayPage.ABOUT) },
+                                        proxySettings = proxySettings,
+                                        channelHealth = channelHealth,
+                                        onSetLiquidGlassQuality = viewModel::setLiquidGlassQuality,
+                                        onExportBackup = viewModel::exportSettingsBackup,
+                                        onRestoreBackup = viewModel::restoreSettingsBackup,
+                                        onShowMessage = { msg ->
+                                            uiScope.launch { snackbarHostState.showSnackbar(msg) }
+                                        },
                                         onStartGithubLogin = viewModel::startGithubDeviceLogin,
                                         onCancelGithubLogin = viewModel::cancelGithubDeviceLogin,
                                         onLogoutGithub = viewModel::logoutGithub,
@@ -443,26 +513,54 @@ fun LCStoreApp(
                 }
             }
 
-            if (showBottomDock) {
-                FloatingLiquidGlassDock(
-                    items = navTabs,
-                    selectedRoute = selectedTab,
-                    hazeState = hazeState,
-                    onSelect = { selectedTab = it },
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                )
-            }
+                if (showBottomDock && activeDownloads.isNotEmpty()) {
+                    LiquidMiniDownloadBar(
+                        activeDownloads = activeDownloads,
+                        onClick = {
+                            viewModel.refreshSavedPackages()
+                            overlayStack.add(OverlayPage.DOWNLOADS)
+                        },
+                        backdrop = backdrop,
+                        quality = settingsState.liquidGlassQuality,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 90.dp),
+                    )
+                }
 
-            SnackbarHost(
-                hostState = snackbarHostState,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = if (showBottomDock) 98.dp else 28.dp),
-            ) { data ->
-                FrostedPillToast(
-                    message = data.visuals.message,
-                    hazeState = hazeState,
-                )
+                if (showBottomDock) {
+                    LiquidGlassDock(
+                        items = navTabs,
+                        selectedRoute = selectedTab,
+                        onSelect = { selectedTab = it },
+                        onOpenSearch = {
+                            selectedTab = Routes.DISCOVER
+                            viewModel.setSearchActive(true)
+                        },
+                        backdrop = backdrop,
+                        quality = settingsState.liquidGlassQuality,
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                }
+
+                SnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(
+                            bottom = when {
+                                showBottomDock && activeDownloads.isNotEmpty() -> 158.dp
+                                showBottomDock -> 98.dp
+                                else -> 28.dp
+                            },
+                        ),
+                ) { data ->
+                    LiquidToastPill(
+                        message = data.visuals.message,
+                        backdrop = backdrop,
+                        quality = settingsState.liquidGlassQuality,
+                    )
+                }
             }
         }
 
@@ -638,10 +736,19 @@ fun LCStoreApp(
                 )
             }
             is InstallUserAction.InstallationFailed -> {
-                val msg = if (action.message.contains("install unknown apps", true)) {
-                    "尚未开启「安装未知应用」权限，请先前往系统设置授予 LC Store 安装权限。"
-                } else {
-                    action.message.ifBlank { "安装失败，请稍后重试。" }
+                val raw = action.message
+                val msg = when {
+                    raw.contains("install unknown apps", true) ->
+                        "尚未开启「安装未知应用」权限，请先前往系统设置授予 LC Store 安装权限。"
+                    raw.contains("UPDATE_INCOMPATIBLE", true) || raw.contains("signature", true) ->
+                        "安装包签名与本机已装版本冲突。如需切换渠道安装，请先卸载本机旧版后重试。"
+                    raw.contains("VERSION_DOWNGRADE", true) || raw.contains("downgrade", true) ->
+                        "系统禁止直接降级覆盖安装。如需回退历史旧版，请先卸载新版，或切换至 Shizuku/Root 安装器。"
+                    raw.contains("INSUFFICIENT_STORAGE", true) ->
+                        "设备存储空间不足，请清理空间或在「下载中心」删除已存安装包后重试。"
+                    raw.contains("NO_MATCHING_ABIS", true) ->
+                        "该安装包架构与当前设备不兼容，建议在详情页切换其他应用源下载。"
+                    else -> raw.ifBlank { "安装失败，请稍后重试。" }
                 }
                 AlertDialog(
                     onDismissRequest = { viewModel.consumePendingUserAction() },

@@ -25,8 +25,10 @@ import kotlinx.coroutines.flow.filter
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import com.lcstore.app.ui.liquid.LiquidIconButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -61,6 +63,8 @@ import com.lcstore.app.ui.viewmodel.SearchUiState
 fun DiscoverScreen(
     state: DiscoverUiState,
     searchState: SearchUiState,
+    proxyEnabled: Boolean = false,
+    onOpenChannelsNetwork: () -> Unit = {},
     onSelectSource: (AppSource) -> Unit,
     onRefresh: () -> Unit,
     onLoadMore: () -> Unit,
@@ -78,6 +82,7 @@ fun DiscoverScreen(
         SearchScreen(
             state = searchState,
             onBack = { onSearchActiveChange(false) },
+            onOpenChannelsNetwork = onOpenChannelsNetwork,
             onQueryChange = onQueryChange,
             onSearch = onSearch,
             onToggleSource = onToggleSearchSource,
@@ -133,17 +138,20 @@ fun DiscoverScreen(
                             fontWeight = FontWeight.ExtraBold,
                         )
                     }
-                    Surface(
-                        onClick = onRefresh,
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surface,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
+                        LiquidIconButton(
+                            icon = Icons.Rounded.NetworkCheck,
+                            contentDescription = "渠道与网络",
+                            onClick = onOpenChannelsNetwork,
+                            tint = if (proxyEnabled) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurface,
+                        )
+                        LiquidIconButton(
+                            icon = Icons.Rounded.Refresh,
                             contentDescription = "刷新",
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(10.dp).size(20.dp),
+                            onClick = onRefresh,
                         )
                     }
                 }

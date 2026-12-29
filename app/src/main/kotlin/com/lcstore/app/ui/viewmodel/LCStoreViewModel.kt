@@ -23,13 +23,20 @@ import com.lcstore.app.domain.model.market.GithubRankingEntry
 import com.lcstore.app.domain.model.market.GithubRelease
 import com.lcstore.app.domain.model.market.HistoricalVersion
 import com.lcstore.app.domain.model.market.MarketAppInfo
+import com.lcstore.app.domain.model.preference.FdroidMirror
 import com.lcstore.app.domain.model.today.TodayFeaturedItem
 import com.lcstore.app.domain.model.update.IgnoredUpdate
 import com.lcstore.app.domain.model.update.UpdateHistoryEntry
+import com.lcstore.app.domain.repository.AppUpdateRepository
+import com.lcstore.app.domain.repository.ChannelHealthRepository
+import com.lcstore.app.domain.repository.ChannelHealthStatus
 import com.lcstore.app.domain.repository.DeviceLoginStart
+import com.lcstore.app.domain.repository.DiagnosticLogRepository
+import com.lcstore.app.domain.repository.DiagnosticLogState
 import com.lcstore.app.domain.repository.DownloadRepository
 import com.lcstore.app.domain.repository.FavoriteApp
 import com.lcstore.app.domain.repository.FavoritesRepository
+import com.lcstore.app.domain.repository.FeaturePreferences
 import com.lcstore.app.domain.repository.FeaturePreferencesRepository
 import com.lcstore.app.domain.repository.GithubRepository
 import com.lcstore.app.domain.repository.InstalledPackagesRepository
@@ -42,29 +49,29 @@ import com.lcstore.app.domain.repository.ReleaseTokenRepository
 import com.lcstore.app.domain.repository.ReleaseTokenState
 import com.lcstore.app.domain.repository.SavedPackageRepository
 import com.lcstore.app.domain.repository.SearchHistoryRepository
+import com.lcstore.app.domain.repository.SettingsBackupRepository
+import com.lcstore.app.domain.repository.SourceProxyRepository
+import com.lcstore.app.domain.repository.SourceProxySettings
 import com.lcstore.app.domain.repository.TranslationRepository
 import com.lcstore.app.domain.repository.TranslationSettings
 import com.lcstore.app.domain.repository.UpdateHistoryRepository
 import com.lcstore.app.domain.repository.UpdatePreferencesRepository
+import com.lcstore.app.domain.repository.isValidGithubReleaseMirror
 import com.lcstore.app.install.InstallerCheckResult
 import com.lcstore.app.install.InstallerPermissionChecker
+import com.lcstore.app.ui.liquid.LiquidGlassQuality
 import com.lcstore.app.update.AutoUpdateScheduler
 import com.lcstore.app.ui.model.SourceCatalog
 import com.lcstore.app.ui.theme.ThemeMode
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.longOrNull
-import java.net.HttpURLConnection
-import java.net.URL
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -112,6 +119,8 @@ data class SearchUiState(
     val history: List<String> = emptyList(),
     val filterAds: Boolean = true,
     val isSearching: Boolean = false,
+    val completedSources: Int = 0,
+    val totalSources: Int = 0,
     val sourceErrors: Map<AppSource, String> = emptyMap(),
 )
 
@@ -158,6 +167,8 @@ data class DetailUiState(
     val historyError: String? = null,
     val comments: List<AppComment> = emptyList(),
     val isLoadingComments: Boolean = false,
+    val alternatives: List<MarketAppInfo> = emptyList(),
+    val isLoadingAlternatives: Boolean = false,
     val translatedIntro: String? = null,
     val translatedChangeLog: String? = null,
     val showOriginalText: Boolean = false,
@@ -199,12 +210,13 @@ data class SettingsUiState(
     val eulaAccepted: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val amoledBlack: Boolean = false,
+    val liquidGlassQuality: LiquidGlassQuality = LiquidGlassQuality.ULTRA,
     val autoTranslateEnabled: Boolean = true,
     val autoUpdateEnabled: Boolean = false,
     val autoDownloadUpdates: Boolean = true,
     val autoUpdateWifiOnly: Boolean = true,
     val downloadConcurrency: Int = 2,
-    val confirmInstallerOnInstall: Boolean = true,
+    val confirmInstallerOnInstall: Boolean = false,
     val installerMode: InstallerMode = InstallerMode.STANDARD,
     val thirdPartyInstallerPackage: String = "",
     val thirdPartyInstallerLabel: String = "",
@@ -230,6 +242,11 @@ class LCStoreViewModel(
     private val searchHistoryRepo: SearchHistoryRepository,
     private val installerPrefs: InstallerPreferencesRepository,
     private val translationRepo: TranslationRepository,
+    private val channelHealthRepo: ChannelHealthRepository,
+    private val sourceProxyRepo: SourceProxyRepository,
+    private val appUpdateRepo: AppUpdateRepository,
+    private val diagnosticLogRepo: DiagnosticLogRepository,
+    private val settingsBackupRepo: SettingsBackupRepository,
 ) : ViewModel() {
 
     private val _discover = MutableStateFlow(DiscoverUiState())
@@ -259,12 +276,17 @@ class LCStoreViewModel(
                 ThemeMode.valueOf(uiPrefs.getString("theme_mode", ThemeMode.SYSTEM.name) ?: ThemeMode.SYSTEM.name)
             }.getOrDefault(ThemeMode.SYSTEM),
             amoledBlack = uiPrefs.getBoolean("amoled_black", false),
+            liquidGlassQuality = runCatching {
+                LiquidGlassQuality.valueOf(
+                    uiPrefs.getString("liquid_glass_quality", LiquidGlassQuality.ULTRA.name) ?: LiquidGlassQuality.ULTRA.name,
+                )
+            }.getOrDefault(LiquidGlassQuality.ULTRA),
             autoTranslateEnabled = uiPrefs.getBoolean("auto_translate", true),
             autoUpdateEnabled = uiPrefs.getBoolean("auto_update_enabled", false),
             autoDownloadUpdates = uiPrefs.getBoolean("auto_download_updates", true),
             autoUpdateWifiOnly = uiPrefs.getBoolean("auto_update_wifi_only", true),
             downloadConcurrency = uiPrefs.getInt("download_concurrency", 2).coerceIn(1, 3),
-            confirmInstallerOnInstall = uiPrefs.getBoolean("confirm_installer_on_install", true),
+            confirmInstallerOnInstall = uiPrefs.getBoolean("confirm_installer_on_install", false),
         ),
     )
     val settings: StateFlow<SettingsUiState> = _settings.asStateFlow()
@@ -299,31 +321,42 @@ class LCStoreViewModel(
     val permanentIgnores: StateFlow<List<IgnoredUpdate>> = updatePrefs.permanentIgnores
     val pendingUserAction: StateFlow<InstallUserAction?> = downloads.pendingUserAction
     val githubTokenState: StateFlow<ReleaseTokenState> = releaseTokenRepo.state
+    val channelHealth: StateFlow<Map<AppSource, ChannelHealthStatus>> = channelHealthRepo.states
+    val isProbingChannels: StateFlow<Boolean> = channelHealthRepo.isProbing
+    val proxySettings: StateFlow<SourceProxySettings> = sourceProxyRepo.observe()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SourceProxySettings())
+    val featureSettings: StateFlow<FeaturePreferences> = featurePrefs.settings
+    val diagnosticLogState: StateFlow<DiagnosticLogState> = diagnosticLogRepo.state
 
     val favorites: StateFlow<List<FavoriteApp>> = favoritesRepo.favorites
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    private val detailHistoryStack = ArrayDeque<DetailUiState>()
+    private var categoryInitialized = false
+    private var openSourceInitialized = false
     private var searchJob: Job? = null
     private var openSourceJob: Job? = null
     private var categoryJob: Job? = null
     private var detailJob: Job? = null
+    private var alternativesJob: Job? = null
     private var updateJob: Job? = null
     private var githubLoginJob: Job? = null
 
     init {
         loadDiscoverFeed(AppSource.XIAOMI)
-        loadCategoryApps()
         loadSearchHistory()
-        loadOpenSource(AppSource.GITHUB)
         loadSettings()
-        loadInstalledApps()
         loadCachedUpdates()
-        refreshGithubQuota()
         refreshSavedPackages()
         loadInstallerCandidates()
         if (_settings.value.eulaAccepted) {
-            checkUpdates(silent = true)
-            checkSelfUpdate()
+            viewModelScope.launch {
+                delay(2_200L)
+                loadInstalledApps()
+                refreshGithubQuota()
+                checkUpdates(silent = true)
+                checkSelfUpdate()
+            }
         }
 
         // Keep Updates list, Download Center saved packages & installed apps in sync in real time!
@@ -465,54 +498,146 @@ class LCStoreViewModel(
         }
     }
 
-    private fun checkSelfUpdate() {
-        viewModelScope.launch {
-            val latest = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching { fetchLatestSelfRelease() }.getOrNull()
-            } ?: return@launch
-            if (isRemoteVersionNewer(latest.versionName, BuildConfig.VERSION_NAME)) {
-                _selfUpdate.value = latest
-            }
+    fun ensureCategoryLoaded() {
+        if (!categoryInitialized && _category.value.apps.isEmpty() && !_category.value.isLoading) {
+            categoryInitialized = true
+            loadCategoryApps()
         }
     }
 
-    private fun fetchLatestSelfRelease(): SelfUpdateInfo? {
-        val conn = (URL("https://api.github.com/repos/yunyu614/lc-store/releases/latest").openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 8000
-            readTimeout = 8000
-            setRequestProperty("Accept", "application/vnd.github+json")
-            setRequestProperty("User-Agent", "LCStore/${BuildConfig.VERSION_NAME}")
+    fun ensureOpenSourceLoaded() {
+        if (!openSourceInitialized &&
+            _openSource.value.apps.isEmpty() &&
+            _openSource.value.githubEntries.isEmpty() &&
+            !_openSource.value.isLoading
+        ) {
+            openSourceInitialized = true
+            loadOpenSource(_openSource.value.activeSource)
         }
-        return try {
-            if (conn.responseCode !in 200..299) return null
-            val body = conn.inputStream.bufferedReader().use { it.readText() }
-            val root = exportJson.parseToJsonElement(body).jsonObject
-            val tagName = root["tag_name"]?.jsonPrimitive?.content.orEmpty().trim()
-            if (tagName.isBlank()) return null
-            val cleanVersion = tagName.removePrefix("v").removePrefix("V")
-            val notes = root["body"]?.jsonPrimitive?.content.orEmpty().trim()
-            val htmlUrl = root["html_url"]?.jsonPrimitive?.content.orEmpty()
-            val assets = root["assets"]?.jsonArray.orEmpty()
-            val apkAsset = assets.map { it.jsonObject }.firstOrNull { asset ->
-                val name = asset["name"]?.jsonPrimitive?.content.orEmpty()
-                name.endsWith(".apk", ignoreCase = true) && !name.contains("debug", ignoreCase = true)
-            } ?: assets.map { it.jsonObject }.firstOrNull { asset ->
-                asset["name"]?.jsonPrimitive?.content.orEmpty().endsWith(".apk", ignoreCase = true)
-            } ?: return null
-            val downloadUrl = apkAsset["browser_download_url"]?.jsonPrimitive?.content.orEmpty()
-            if (downloadUrl.isBlank()) return null
-            val apkSize = apkAsset["size"]?.jsonPrimitive?.longOrNull ?: 0L
-            SelfUpdateInfo(
-                versionName = cleanVersion,
-                tagName = tagName,
-                releaseNotes = notes,
-                downloadUrl = downloadUrl,
-                apkSize = apkSize,
-                htmlUrl = htmlUrl,
-            )
-        } finally {
-            conn.disconnect()
+    }
+
+    // ─── CHANNELS, PROXY, MIRROR, DIAGNOSTICS & BACKUP ─────────────────────────
+
+    fun probeChannel(source: AppSource) {
+        viewModelScope.launch {
+            channelHealthRepo.probeSource(source)
+        }
+    }
+
+    fun probeAllChannels() {
+        viewModelScope.launch {
+            showToast("正在并发测速全部 ${SourceCatalog.all.size} 个应用源…")
+            channelHealthRepo.probeSources(SourceCatalog.all.map { it.source })
+            showToast("全渠道连通性诊断完成")
+        }
+    }
+
+    fun resetChannelCircuit(source: AppSource) {
+        channelHealthRepo.resetCircuit(source)
+        showToast("已重置 ${SourceCatalog.metaOf(source).shortTitle} 熔断状态")
+    }
+
+    fun resetAllChannelCircuits() {
+        channelHealthRepo.resetAllCircuits()
+        showToast("已重置全部渠道状态")
+    }
+
+    fun saveProxySettings(settings: SourceProxySettings) {
+        viewModelScope.launch {
+            runCatching { sourceProxyRepo.save(settings) }
+                .onSuccess {
+                    channelHealthRepo.resetAllCircuits()
+                    showToast(
+                        if (!settings.enabled) "已关闭分流代理"
+                        else if (settings.followSystemProxy) "已开启跟随系统代理（${settings.sources.size} 源）"
+                        else "已保存代理 ${settings.host}:${settings.port}（${settings.sources.size} 源）",
+                    )
+                }
+                .onFailure { err ->
+                    showToast(err.message ?: "代理配置无效")
+                }
+        }
+    }
+
+    fun applyOverseasProxyPreset(current: SourceProxySettings) {
+        saveProxySettings(
+            current.copy(
+                enabled = true,
+                sources = SourceProxySettings.defaultOverseasSources,
+            ),
+        )
+    }
+
+    fun setFdroidMirror(mirror: FdroidMirror) {
+        viewModelScope.launch {
+            runCatching { featurePrefs.setFdroidMirror(mirror) }
+                .onSuccess { showToast("已切换 F-Droid 镜像：${mirror.name}") }
+                .onFailure { showToast("切换 F-Droid 镜像失败") }
+        }
+    }
+
+    fun setGithubReleaseMirror(rawUrl: String) {
+        val trimmed = rawUrl.trim()
+        if (!isValidGithubReleaseMirror(trimmed)) {
+            showToast("镜像地址格式无效，请以 https:// 开头")
+            return
+        }
+        viewModelScope.launch {
+            runCatching { featurePrefs.setGithubReleaseMirror(trimmed) }
+                .onSuccess {
+                    showToast(if (trimmed.isEmpty()) "已关闭 GitHub 下载加速镜像" else "已保存 GitHub 下载镜像")
+                }
+        }
+    }
+
+    fun setDiagnosticLogEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            val ok = runCatching { diagnosticLogRepo.setEnabled(enabled) }.getOrDefault(false)
+            if (ok) showToast(if (enabled) "已开启本地诊断日志" else "已关闭本地诊断日志")
+        }
+    }
+
+    fun clearDiagnosticLogs() {
+        viewModelScope.launch {
+            runCatching { diagnosticLogRepo.clear() }
+            showToast("已清空诊断日志")
+        }
+    }
+
+    suspend fun exportSettingsBackup(): String = runCatching { settingsBackupRepo.export() }.getOrDefault("")
+
+    fun restoreSettingsBackup(raw: String) {
+        viewModelScope.launch {
+            runCatching { settingsBackupRepo.restore(raw, replaceConflicts = true) }
+                .onSuccess { count ->
+                    loadSettings()
+                    showToast("已成功还原 $count 项配置")
+                }
+                .onFailure { err ->
+                    showToast("还原配置失败：${err.message ?: "格式无效"}")
+                }
+        }
+    }
+
+    fun setLiquidGlassQuality(quality: LiquidGlassQuality) {
+        uiPrefs.edit().putString("liquid_glass_quality", quality.name).apply()
+        _settings.update { it.copy(liquidGlassQuality = quality) }
+        showToast("已切换液态玻璃质感：${quality.label}")
+    }
+
+    private fun checkSelfUpdate() {
+        viewModelScope.launch {
+            val latest = runCatching { appUpdateRepo.latest() }.getOrNull() ?: return@launch
+            if (isRemoteVersionNewer(latest.versionName, BuildConfig.VERSION_NAME)) {
+                _selfUpdate.value = SelfUpdateInfo(
+                    versionName = latest.versionName,
+                    tagName = "v${latest.versionName}",
+                    releaseNotes = latest.changelog,
+                    downloadUrl = latest.downloadUrl,
+                    apkSize = latest.size,
+                    htmlUrl = latest.releaseUrl,
+                )
+            }
         }
     }
 
@@ -883,7 +1008,18 @@ class LCStoreViewModel(
     fun performSearch(rawQuery: String = _search.value.query) {
         val query = rawQuery.trim()
         if (query.isBlank()) return
-        _search.update { it.copy(query = query, isSearchActive = true, isSearching = true, sourceErrors = emptyMap()) }
+        val sources = _search.value.selectedSources.toList()
+        _search.update {
+            it.copy(
+                query = query,
+                isSearchActive = true,
+                isSearching = true,
+                results = emptyList(),
+                completedSources = 0,
+                totalSources = sources.size,
+                sourceErrors = emptyMap(),
+            )
+        }
 
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
@@ -892,37 +1028,65 @@ class LCStoreViewModel(
                 _search.update { it.copy(history = searchHistoryRepo.load()) }
             }
 
-            val sources = _search.value.selectedSources.toList()
             val errors = mutableMapOf<AppSource, String>()
-            val rawApps = coroutineScope {
-                sources.map { source ->
-                    async {
-                        runCatching {
+            val collected = mutableListOf<MarketAppInfo>()
+            var completed = 0
+            val filterAds = _search.value.filterAds
+
+            fun publishIncremental(done: Boolean) {
+                val filtered = if (filterAds) collected.filterNot { it.isAd } else collected.toList()
+                val grouped = linkedMapOf<String, MutableList<MarketAppInfo>>()
+                for (app in filtered) {
+                    val key = app.packageName.ifBlank { "${app.source.token}:${app.appId}" }.lowercase()
+                    grouped.getOrPut(key) { mutableListOf() }.add(app)
+                }
+                val aggregated = grouped.values.map { variants ->
+                    val deduped = variants.distinctBy { it.source }
+                    val primary = deduped.maxByOrNull {
+                        (if (it.icon.isNotBlank()) 10 else 0) +
+                            (if (it.apkSize > 0) 5 else 0) +
+                            (if (it.versionName.isNotBlank()) 3 else 0)
+                    } ?: deduped.first()
+                    AggregatedSearchResult(primary = primary, variants = deduped)
+                }.sortedByDescending { res ->
+                    val exactName = res.primary.displayName.equals(query, ignoreCase = true)
+                    val exactPkg = res.primary.packageName.equals(query, ignoreCase = true)
+                    (if (exactPkg) 1000 else 0) + (if (exactName) 500 else 0) + res.variants.size * 10
+                }
+                _search.update {
+                    it.copy(
+                        results = aggregated,
+                        isSearching = !done,
+                        completedSources = completed,
+                        totalSources = sources.size,
+                        sourceErrors = errors.toMap(),
+                    )
+                }
+            }
+
+            coroutineScope {
+                sources.forEach { source ->
+                    launch {
+                        val items = runCatching {
                             marketSource.search(source, query, page = 0).items
                         }.onFailure { err ->
                             if (err is CancellationException) throw err
-                            synchronized(errors) { errors[source] = err.message ?: "搜索失败" }
+                            synchronized(collected) {
+                                errors[source] = err.message ?: "搜索失败"
+                            }
                         }.getOrDefault(emptyList())
+
+                        synchronized(collected) {
+                            collected.addAll(items)
+                            completed++
+                            publishIncremental(done = completed >= sources.size)
+                        }
                     }
-                }.awaitAll().flatten()
+                }
             }
-
-            val filtered = if (_search.value.filterAds) rawApps.filterNot { it.isAd } else rawApps
-            val grouped = linkedMapOf<String, MutableList<MarketAppInfo>>()
-            for (app in filtered) {
-                val key = app.packageName.ifBlank { "${app.source.token}:${app.appId}" }.lowercase()
-                grouped.getOrPut(key) { mutableListOf() }.add(app)
+            synchronized(collected) {
+                publishIncremental(done = true)
             }
-
-            val aggregated = grouped.values.map { variants ->
-                val deduped = variants.distinctBy { it.source }
-                val primary = deduped.maxByOrNull {
-                    (if (it.icon.isNotBlank()) 10 else 0) + (if (it.apkSize > 0) 5 else 0)
-                } ?: deduped.first()
-                AggregatedSearchResult(primary = primary, variants = deduped)
-            }
-
-            _search.update { it.copy(results = aggregated, isSearching = false, sourceErrors = errors) }
         }
     }
 
@@ -1329,8 +1493,12 @@ class LCStoreViewModel(
 
     // ─── APP DETAIL & AUTO-TRANSLATE & HISTORICAL VERSIONS ─────────────────────
 
-    fun openAppDetail(app: MarketAppInfo) {
+    fun openAppDetail(app: MarketAppInfo, replaceCurrent: Boolean = false) {
+        if (!replaceCurrent && _detail.value.app != null) {
+            detailHistoryStack.addLast(_detail.value)
+        }
         detailJob?.cancel()
+        alternativesJob?.cancel()
         _detail.value = DetailUiState(
             app = app,
             isLoading = true,
@@ -1351,6 +1519,9 @@ class LCStoreViewModel(
                 if (_settings.value.autoTranslateEnabled) {
                     autoTranslateIfEnglish(detail)
                 }
+                if (detail.app.packageName.isNotBlank()) {
+                    loadDetailAlternatives(detail.app)
+                }
             }.onFailure { err ->
                 if (err is CancellationException) throw err
                 // Fallback to Xiaomi when opening an installed package directly if Wandoujia missed it
@@ -1361,11 +1532,56 @@ class LCStoreViewModel(
                     if (fallback != null) {
                         _detail.update { it.copy(app = fallback.app, detail = fallback, isLoading = false, error = null) }
                         if (_settings.value.autoTranslateEnabled) autoTranslateIfEnglish(fallback)
+                        loadDetailAlternatives(fallback.app)
                         return@launch
                     }
                 }
                 _detail.update { it.copy(isLoading = false, error = err.message ?: "加载应用详情失败") }
             }
+        }
+    }
+
+    fun popAppDetail() {
+        detailJob?.cancel()
+        alternativesJob?.cancel()
+        val prev = detailHistoryStack.removeLastOrNull()
+        if (prev != null) {
+            _detail.value = prev
+        }
+    }
+
+    fun loadDetailAlternatives(app: MarketAppInfo) {
+        if (app.packageName.isBlank()) return
+        alternativesJob?.cancel()
+        alternativesJob = viewModelScope.launch {
+            _detail.update { it.copy(isLoadingAlternatives = true) }
+            val probeSources = listOf(
+                AppSource.XIAOMI,
+                AppSource.WANDOUJIA,
+                AppSource.COOLAPK,
+                AppSource.TAPTAP,
+                AppSource.FDROID,
+                AppSource.GOOGLE,
+            ).filter { it != app.source && !channelHealthRepo.statusOf(it).isCircuitOpen() }
+
+            val found = mutableListOf<MarketAppInfo>()
+            coroutineScope {
+                probeSources.forEach { src ->
+                    launch {
+                        val hit = runCatching {
+                            marketSource.search(src, app.packageName, 0).items
+                                .firstOrNull { it.packageName.equals(app.packageName, ignoreCase = true) }
+                        }.getOrNull()
+                        if (hit != null) {
+                            synchronized(found) {
+                                found.add(hit)
+                                _detail.update { it.copy(alternatives = found.toList()) }
+                            }
+                        }
+                    }
+                }
+            }
+            _detail.update { it.copy(isLoadingAlternatives = false) }
         }
     }
 

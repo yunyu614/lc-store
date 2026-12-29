@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -33,11 +34,20 @@ import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.InstallMobile
+import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import com.lcstore.app.domain.model.market.AppSource
+import com.lcstore.app.domain.repository.ChannelHealthLevel
+import com.lcstore.app.domain.repository.ChannelHealthStatus
+import com.lcstore.app.domain.repository.SourceProxySettings
+import com.lcstore.app.ui.liquid.LiquidGlassQuality
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -92,6 +102,7 @@ private enum class MineSheet {
     GITHUB,
     APPEARANCE,
     DOWNLOAD_PREFS,
+    BACKUP,
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -105,16 +116,23 @@ fun MineScreen(
     favorites: List<FavoriteApp>,
     githubToken: ReleaseTokenState,
     githubLogin: GithubLoginUiState,
+    proxySettings: SourceProxySettings = SourceProxySettings(),
+    channelHealth: Map<AppSource, ChannelHealthStatus> = emptyMap(),
     onOpenUpdates: () -> Unit,
     onOpenDownloads: () -> Unit,
     onOpenFavorites: () -> Unit,
     onOpenInstalled: () -> Unit,
+    onOpenChannelsNetwork: () -> Unit = {},
     onOpenAbout: () -> Unit,
     onStartGithubLogin: () -> Unit,
     onCancelGithubLogin: () -> Unit,
     onLogoutGithub: () -> Unit,
     onSetThemeMode: (ThemeMode) -> Unit,
     onSetAmoledBlack: (Boolean) -> Unit,
+    onSetLiquidGlassQuality: (LiquidGlassQuality) -> Unit = {},
+    onExportBackup: suspend () -> String = { "" },
+    onRestoreBackup: (String) -> Unit = {},
+    onShowMessage: (String) -> Unit = {},
     onSetAutoTranslate: (Boolean) -> Unit,
     onSetInstallerMode: (InstallerMode) -> Unit,
     onLoadInstallerCandidates: () -> Unit,
@@ -129,6 +147,7 @@ fun MineScreen(
     onSetDeltaUpdate: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var activeSheet by remember { mutableStateOf(MineSheet.NONE) }
 
     val installerLabel = when (settingsState.installerMode) {
@@ -298,7 +317,32 @@ fun MineScreen(
 
         // 4. Group 2: Compact Preferences (All Details Neatly Tucked in BottomSheets!)
         item {
+            val degradedCount = channelHealth.values.count {
+                it.level in setOf(
+                    ChannelHealthLevel.NEEDS_PROXY,
+                    ChannelHealthLevel.DEGRADED,
+                    ChannelHealthLevel.CIRCUIT_OPEN,
+                    ChannelHealthLevel.RATE_LIMITED,
+                )
+            }
             BentoCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 24.dp) {
+                CompactRowItem(
+                    icon = Icons.Rounded.NetworkCheck,
+                    iconTint = EmeraldMint,
+                    title = "渠道与网络中心",
+                    subtitle = if (proxySettings.enabled) {
+                        "分流代理已开启（${proxySettings.sources.size} 源）· 测速/镜像/诊断"
+                    } else {
+                        "32 渠道健康测速、分流代理与 F-Droid/GitHub 镜像"
+                    },
+                    trailingValue = when {
+                        degradedCount > 0 -> "$degradedCount 异常"
+                        proxySettings.enabled -> "代理中"
+                        else -> "直连"
+                    },
+                    onClick = onOpenChannelsNetwork,
+                )
+                RowDivider()
                 CompactRowItem(
                     icon = Icons.Rounded.InstallMobile,
                     iconTint = Color(0xFF6366F1),
@@ -343,9 +387,9 @@ fun MineScreen(
                 CompactRowItem(
                     icon = Icons.Rounded.Palette,
                     iconTint = Color(0xFFEC4899),
-                    title = "外观与主题",
-                    subtitle = "浅色、深色与 AMOLED 纯黑",
-                    trailingValue = themeLabel,
+                    title = "外观与液态玻璃",
+                    subtitle = "主题色彩、AMOLED 纯黑与玻璃折射质感",
+                    trailingValue = "$themeLabel · ${settingsState.liquidGlassQuality.label}",
                     onClick = { activeSheet = MineSheet.APPEARANCE },
                 )
                 RowDivider()
@@ -364,9 +408,18 @@ fun MineScreen(
             }
         }
 
-        // 5. Group 3: About & Legal
+        // 5. Group 3: Backup & About
         item {
             BentoCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 24.dp) {
+                CompactRowItem(
+                    icon = Icons.Rounded.Backup,
+                    iconTint = Color(0xFF3B82F6),
+                    title = "配置备份与还原",
+                    subtitle = "导出或恢复代理、镜像与偏好设置 JSON",
+                    trailingValue = "",
+                    onClick = { activeSheet = MineSheet.BACKUP },
+                )
+                RowDivider()
                 CompactRowItem(
                     icon = Icons.Rounded.Info,
                     iconTint = MaterialTheme.colorScheme.primary,
@@ -618,6 +671,26 @@ fun MineScreen(
                             }
                             Switch(checked = settingsState.amoledBlack, onCheckedChange = onSetAmoledBlack)
                         }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("液态玻璃质感（AndroidLiquidGlass）", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "Android 13+ 支持完整 AGSL 透镜折射；低版本自动平滑降级",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                LiquidGlassQuality.entries.forEachIndexed { idx, quality ->
+                                    SegmentedButton(
+                                        selected = settingsState.liquidGlassQuality == quality,
+                                        onClick = { onSetLiquidGlassQuality(quality) },
+                                        shape = SegmentedButtonDefaults.itemShape(idx, LiquidGlassQuality.entries.size),
+                                    ) {
+                                        Text(quality.label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     MineSheet.DOWNLOAD_PREFS -> {
@@ -704,6 +777,56 @@ fun MineScreen(
                                 Text("安装完成后在 Download 目录保留副本", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Switch(checked = settingsState.saveToDownloads, onCheckedChange = onSetSaveToDownloads)
+                        }
+                    }
+
+                    MineSheet.BACKUP -> {
+                        var importDraft by remember { mutableStateOf("") }
+                        Text("配置备份与还原", style = MaterialTheme.typography.titleLarge)
+                        Text(
+                            "可将所有偏好设置、代理规则与镜像配置导出到剪贴板，或粘贴 JSON 还原。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Button(
+                            onClick = {
+                                scope.launch {
+                                    val exported = onExportBackup()
+                                    if (exported.isNotBlank()) {
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        cm.setPrimaryClip(ClipData.newPlainText("LCStore Backup", exported))
+                                        onShowMessage("已复制配置备份 JSON 到剪贴板")
+                                    } else {
+                                        onShowMessage("当前没有可导出的配置")
+                                    }
+                                }
+                            },
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("导出配置并复制到剪贴板")
+                        }
+                        OutlinedTextField(
+                            value = importDraft,
+                            onValueChange = { importDraft = it },
+                            label = { Text("粘贴备份 JSON") },
+                            minLines = 3,
+                            maxLines = 5,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                if (importDraft.isNotBlank()) {
+                                    onRestoreBackup(importDraft)
+                                    activeSheet = MineSheet.NONE
+                                }
+                            },
+                            enabled = importDraft.isNotBlank(),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("立即还原配置")
                         }
                     }
 
