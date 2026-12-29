@@ -31,7 +31,6 @@ import androidx.compose.ui.util.fastFirstOrNull
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.RuntimeShader
 import com.kyant.backdrop.asComposeShader
-import com.kyant.backdrop.backdrops.emptyBackdrop
 import com.kyant.backdrop.isRuntimeShaderSupported
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.android.awaitFrame
@@ -46,7 +45,7 @@ enum class LiquidGlassQuality(val label: String) {
     REDUCED("纯净省电"),
 }
 
-val LocalLiquidBackdrop = compositionLocalOf<Backdrop> { emptyBackdrop() }
+val LocalLiquidBackdrop = compositionLocalOf<Backdrop?> { null }
 val LocalLiquidQuality = compositionLocalOf { LiquidGlassQuality.ULTRA }
 
 suspend fun PointerInputScope.inspectDragGestures(
@@ -230,8 +229,9 @@ class InteractiveHighlight(
     val offset: Offset get() = positionAnimation.value - startPosition
 
     private val shader = if (isRuntimeShaderSupported()) {
-        RuntimeShader(
-            """
+        runCatching {
+            RuntimeShader(
+                """
 uniform float2 size;
 layout(color) uniform half4 color;
 uniform float radius;
@@ -242,8 +242,9 @@ half4 main(float2 coord) {
     float intensity = smoothstep(radius, radius * 0.5, dist);
     return color * intensity;
 }
-            """.trimIndent(),
-        )
+                """.trimIndent(),
+            )
+        }.getOrNull()
     } else {
         null
     }

@@ -78,6 +78,8 @@ import com.lcstore.app.ui.liquid.liquidGlassSurface
 import com.lcstore.app.ui.model.SourceCatalog
 import com.lcstore.app.ui.theme.AmberGold
 import com.lcstore.app.ui.viewmodel.DetailUiState
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.shapes.RoundedRectangle
 
 @Composable
@@ -110,6 +112,8 @@ fun AppDetailScreen(
         }
     }
 
+    val detailBackdrop = rememberLayerBackdrop()
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -118,6 +122,7 @@ fun AppDetailScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
+            .layerBackdrop(detailBackdrop)
             .statusBarsPadding(),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
@@ -660,7 +665,7 @@ fun AppDetailScreen(
                 .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 12.dp)
                 .liquidGlassSurface(
-                    backdrop = LocalLiquidBackdrop.current,
+                    backdrop = detailBackdrop,
                     shape = RoundedRectangle(26.dp),
                     quality = LocalLiquidQuality.current,
                     blurRadius = 12.dp,
@@ -679,6 +684,7 @@ fun AppDetailScreen(
                         else -> onDownload(app)
                     }
                 },
+                backdrop = detailBackdrop,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.weight(1f),
             ) {
@@ -690,6 +696,7 @@ fun AppDetailScreen(
                     icon = Icons.Rounded.OpenInNew,
                     contentDescription = "打开应用",
                     onClick = { onLaunchApp(app.packageName) },
+                    backdrop = detailBackdrop,
                     size = 46.dp,
                 )
             }

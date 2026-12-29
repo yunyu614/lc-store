@@ -96,7 +96,7 @@ import kotlin.math.tanh
  * - API 26–30 / REDUCED: high-clarity frosted surface + specular border + soft shadow
  */
 fun Modifier.liquidGlassSurface(
-    backdrop: Backdrop,
+    backdrop: Backdrop?,
     shape: Shape = Capsule(),
     quality: LiquidGlassQuality = LiquidGlassQuality.ULTRA,
     tint: Color = Color.Unspecified,
@@ -109,13 +109,13 @@ fun Modifier.liquidGlassSurface(
     val defaultFill = if (surfaceColor.isSpecified) {
         surfaceColor
     } else if (isDark) {
-        Color(0xFF141822).copy(alpha = if (quality == LiquidGlassQuality.REDUCED) 0.88f else 0.44f)
+        Color(0xFF141822).copy(alpha = if (backdrop == null || quality == LiquidGlassQuality.REDUCED) 0.88f else 0.44f)
     } else {
-        Color(0xFFFAFAFC).copy(alpha = if (quality == LiquidGlassQuality.REDUCED) 0.92f else 0.56f)
+        Color(0xFFFAFAFC).copy(alpha = if (backdrop == null || quality == LiquidGlassQuality.REDUCED) 0.92f else 0.56f)
     }
 
-    val useBackdrop = quality != LiquidGlassQuality.REDUCED && isRenderEffectSupported()
-    if (useBackdrop) {
+    val useBackdrop = backdrop != null && quality != LiquidGlassQuality.REDUCED && isRenderEffectSupported()
+    if (useBackdrop && backdrop != null) {
         val useLens = quality == LiquidGlassQuality.ULTRA && isRuntimeShaderSupported()
         this.drawBackdrop(
             backdrop = backdrop,
@@ -170,7 +170,7 @@ fun Modifier.liquidGlassSurface(
 fun LiquidActionButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    backdrop: Backdrop = LocalLiquidBackdrop.current,
+    backdrop: Backdrop? = LocalLiquidBackdrop.current,
     quality: LiquidGlassQuality = LocalLiquidQuality.current,
     tint: Color = Color.Unspecified,
     surfaceColor: Color = Color.Unspecified,
@@ -181,10 +181,10 @@ fun LiquidActionButton(
     val isDark = MaterialTheme.colorScheme.background.red < 0.2f
     val scope = rememberCoroutineScope()
     val highlight = remember(scope) { InteractiveHighlight(scope) }
-    val useBackdrop = quality != LiquidGlassQuality.REDUCED && isRenderEffectSupported()
+    val useBackdrop = backdrop != null && quality != LiquidGlassQuality.REDUCED && isRenderEffectSupported()
     val useLens = quality == LiquidGlassQuality.ULTRA && isRuntimeShaderSupported()
 
-    val baseModifier = if (useBackdrop) {
+    val baseModifier = if (useBackdrop && backdrop != null) {
         modifier.drawBackdrop(
             backdrop = backdrop,
             shape = { Capsule() },
@@ -276,7 +276,7 @@ fun LiquidIconButton(
     contentDescription: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    backdrop: Backdrop = LocalLiquidBackdrop.current,
+    backdrop: Backdrop? = LocalLiquidBackdrop.current,
     quality: LiquidGlassQuality = LocalLiquidQuality.current,
     size: Dp = 44.dp,
     iconSize: Dp = 20.dp,
@@ -319,7 +319,7 @@ fun LiquidGlassDock(
     selectedRoute: String,
     onSelect: (String) -> Unit,
     onOpenSearch: () -> Unit,
-    backdrop: Backdrop = LocalLiquidBackdrop.current,
+    backdrop: Backdrop? = LocalLiquidBackdrop.current,
     quality: LiquidGlassQuality = LocalLiquidQuality.current,
     modifier: Modifier = Modifier,
 ) {
@@ -327,7 +327,7 @@ fun LiquidGlassDock(
     val containerColor = if (isDark) Color(0xFF121622).copy(alpha = 0.42f) else Color(0xFFFAFAFC).copy(alpha = 0.46f)
     val selectedIndex = items.indexOfFirst { it.route == selectedRoute }.coerceAtLeast(0)
     val tabsCount = items.size.coerceAtLeast(1)
-    val useBackdrop = quality != LiquidGlassQuality.REDUCED && isRenderEffectSupported()
+    val useBackdrop = backdrop != null && quality != LiquidGlassQuality.REDUCED && isRenderEffectSupported()
     val useLens = quality == LiquidGlassQuality.ULTRA && isRuntimeShaderSupported()
 
     Row(
@@ -417,7 +417,7 @@ fun LiquidGlassDock(
                 modifier = Modifier
                     .graphicsLayer { translationX = panelOffset }
                     .let { base ->
-                        if (useBackdrop) {
+                        if (useBackdrop && backdrop != null) {
                             base.drawBackdrop(
                                 backdrop = backdrop,
                                 shape = { Capsule() },
@@ -474,7 +474,7 @@ fun LiquidGlassDock(
                         .width(with(density) { tabWidthPx.toDp() })
                         .fillMaxHeight()
                         .let { indicatorMod ->
-                            if (useBackdrop && useLens) {
+                            if (useBackdrop && useLens && backdrop != null) {
                                 indicatorMod.drawBackdrop(
                                     backdrop = backdrop,
                                     shape = { Capsule() },
@@ -590,7 +590,7 @@ fun LiquidGlassDock(
 @Composable
 fun LiquidToastPill(
     message: String,
-    backdrop: Backdrop = LocalLiquidBackdrop.current,
+    backdrop: Backdrop? = LocalLiquidBackdrop.current,
     quality: LiquidGlassQuality = LocalLiquidQuality.current,
     modifier: Modifier = Modifier,
 ) {
@@ -627,7 +627,7 @@ fun LiquidToastPill(
 fun LiquidMiniDownloadBar(
     activeDownloads: List<DownloadState>,
     onClick: () -> Unit,
-    backdrop: Backdrop = LocalLiquidBackdrop.current,
+    backdrop: Backdrop? = LocalLiquidBackdrop.current,
     quality: LiquidGlassQuality = LocalLiquidQuality.current,
     modifier: Modifier = Modifier,
 ) {

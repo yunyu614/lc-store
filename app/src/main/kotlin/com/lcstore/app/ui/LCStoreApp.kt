@@ -247,7 +247,7 @@ fun LCStoreApp(
         }
 
         CompositionLocalProvider(
-            LocalLiquidBackdrop provides backdrop,
+            LocalLiquidBackdrop provides null,
             LocalLiquidQuality provides settingsState.liquidGlassQuality,
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
