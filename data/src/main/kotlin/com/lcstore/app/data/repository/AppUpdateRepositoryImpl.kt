@@ -29,7 +29,7 @@ internal class AppUpdateRepositoryImpl(
     private val json = Json { ignoreUnknownKeys = true; isLenient = true; coerceInputValues = true }
 
     override suspend fun latest(): AppUpdateInfo? = withProxySource(AppSource.GITHUB) {
-        val token = tokenHolder?.token()?.takeIf { it.isNotBlank() }
+        val token = tokenHolder?.token?.takeIf { it.isNotBlank() }
         val response = client.get(LATEST_RELEASE_URL) {
             header(HttpHeaders.UserAgent, "LCStore")
             header(HttpHeaders.Accept, "application/vnd.github+json")
