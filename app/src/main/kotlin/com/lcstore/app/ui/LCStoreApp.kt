@@ -312,6 +312,8 @@ fun LCStoreApp(
                             downloads = downloadStates,
                             savedPackages = savedPackages,
                             downloadHistory = downloadHistory,
+                            deleteAfterInstall = settingsState.deleteAfterInstall,
+                            onSetDeleteAfterInstall = viewModel::setDeleteAfterInstall,
                             onBack = ::popOverlay,
                             onRefreshSaved = viewModel::refreshSavedPackages,
                             onInstallDownloaded = viewModel::installDownloaded,
@@ -320,6 +322,7 @@ fun LCStoreApp(
                             onClearDownload = viewModel::clearDownload,
                             onInstallSaved = viewModel::installSavedPackage,
                             onDeleteSaved = viewModel::deleteSavedPackage,
+                            onDeleteAllSaved = viewModel::deleteAllSavedPackages,
                             onOpenHistoryEntry = { entry ->
                                 openDetail(
                                     MarketAppInfo(

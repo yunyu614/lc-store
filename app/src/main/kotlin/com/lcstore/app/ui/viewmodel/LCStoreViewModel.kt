@@ -395,6 +395,16 @@ class LCStoreViewModel(
         viewModelScope.launch {
             runCatching { savedPackageRepo.delete(id) }
             refreshSavedPackages()
+            showToast("已删除安装包")
+        }
+    }
+
+    fun deleteAllSavedPackages() {
+        viewModelScope.launch {
+            val all = _savedPackages.value
+            all.forEach { pkg -> runCatching { savedPackageRepo.delete(pkg.id) } }
+            refreshSavedPackages()
+            showToast("已清空全部已保存安装包")
         }
     }
 
@@ -1921,6 +1931,7 @@ class LCStoreViewModel(
         viewModelScope.launch {
             runCatching { installerPrefs.setDeleteAfterUpdate(enabled) }
             _settings.update { it.copy(deleteAfterInstall = enabled) }
+            showToast(if (enabled) "已开启：安装完成后自动删除安装包" else "已关闭：安装完成后保留安装包")
         }
     }
 

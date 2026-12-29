@@ -237,20 +237,27 @@ internal class AndroidDownloadDataSource(
     }
 
     override fun clear(packageName: String) {
+        // 立即从界面状态移除，避免等待网络 IO/任务停止期间出现“删不掉”卡顿
+        mutableStates.update { it - packageName }
+        mutableTaskStates.update { states -> states.filterKeys { it.packageName != packageName } }
         scope.launch {
             restored.await()
             lifecycleMutex.withLock {
-                val records = tasks.all().filter { it.request.packageName == packageName }
-                records.forEach { record ->
-                    stopActiveTask(record.id)
-                    tasks.remove(record.id)
-                    staging.clear(record.id)
+                // 先原子移除记录，再停止任务，防止任务退出回调把状态重新写回列表
+                val removed = recordMutex.withLock {
+                    val records = tasks.all().filter { it.request.packageName == packageName }
+                    records.forEach { tasks.remove(it.id) }
+                    records
                 }
                 val savedIds = buildSet {
                     mutableStates.value[packageName]?.savedPackageId?.let(::add)
-                    records.mapNotNullTo(this) { it.savedPackageId }
+                    removed.mapNotNullTo(this) { it.savedPackageId }
                 }
-                savedIds.forEach { packageStore.delete(it) }
+                removed.forEach { record ->
+                    runCatching { stopActiveTask(record.id) }
+                    runCatching { staging.clear(record.id) }
+                }
+                savedIds.forEach { runCatching { packageStore.delete(it) } }
                 mutableStates.update { it - packageName }
                 mutableTaskStates.update { states -> states.filterKeys { it.packageName != packageName } }
             }

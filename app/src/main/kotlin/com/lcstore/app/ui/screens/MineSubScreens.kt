@@ -480,6 +480,8 @@ fun DownloadsSubScreen(
     downloads: Map<String, DownloadState>,
     savedPackages: List<SavedPackage>,
     downloadHistory: List<UpdateHistoryEntry>,
+    deleteAfterInstall: Boolean = true,
+    onSetDeleteAfterInstall: (Boolean) -> Unit = {},
     onBack: () -> Unit,
     onRefreshSaved: () -> Unit,
     onInstallDownloaded: (String) -> Unit,
@@ -488,6 +490,7 @@ fun DownloadsSubScreen(
     onClearDownload: (String) -> Unit,
     onInstallSaved: (String) -> Unit,
     onDeleteSaved: (String) -> Unit,
+    onDeleteAllSaved: () -> Unit = {},
     onOpenHistoryEntry: (UpdateHistoryEntry) -> Unit,
     onClearHistory: () -> Unit,
 ) {
@@ -504,6 +507,32 @@ fun DownloadsSubScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item { SubPageHeader("下载管理中心", "DOWNLOADS", onBack) }
+
+        // Auto-delete APK after installation toggle card
+        item {
+            BentoCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("安装完自动删除安装包", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            text = "新装与更新成功后自动清理本地 APK，释放存储空间",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    androidx.compose.material3.Switch(
+                        checked = deleteAfterInstall,
+                        onCheckedChange = onSetDeleteAfterInstall,
+                    )
+                }
+            }
+        }
 
         if (tasks.isEmpty() && savedPackages.isEmpty() && downloadHistory.isEmpty()) {
             item {
@@ -527,7 +556,22 @@ fun DownloadsSubScreen(
         }
 
         if (tasks.isNotEmpty()) {
-            item { Text("进行中 (${tasks.size})", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary) }
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("进行中 (${tasks.size})", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                    Surface(
+                        onClick = { tasks.forEach { onClearDownload(it.packageName) } },
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                    ) {
+                        Text("全部删除", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                    }
+                }
+            }
             items(tasks, key = { "${it.packageName}:${it.versionCode}" }) { task ->
                 BentoCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -574,6 +618,13 @@ fun DownloadsSubScreen(
                                         Text("安装", style = MaterialTheme.typography.labelLarge, color = Color.White, maxLines = 1)
                                     }
                                 }
+                                IconButton(onClick = { onClearDownload(task.packageName) }) {
+                                    Icon(
+                                        Icons.Rounded.DeleteOutline,
+                                        contentDescription = "删除任务与安装包",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             } else {
                                 if (task.phase == DownloadPhase.FAILED || task.phase == DownloadPhase.PAUSED) {
                                     Surface(
@@ -590,16 +641,29 @@ fun DownloadsSubScreen(
                                         )
                                     }
                                 }
+                                if (task.phase == DownloadPhase.DOWNLOADING) {
+                                    Surface(
+                                        onClick = { onCancelDownload(task.packageName) },
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainer,
+                                    ) {
+                                        Text(
+                                            text = "暂停",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
                                 IconButton(
-                                    onClick = {
-                                        if (task.phase == DownloadPhase.FAILED || task.phase == DownloadPhase.PAUSED) {
-                                            onClearDownload(task.packageName)
-                                        } else {
-                                            onCancelDownload(task.packageName)
-                                        }
-                                    },
+                                    onClick = { onClearDownload(task.packageName) },
                                 ) {
-                                    Icon(Icons.Rounded.Close, contentDescription = "取消")
+                                    Icon(
+                                        Icons.Rounded.DeleteOutline,
+                                        contentDescription = "删除下载任务",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
                             }
                         }
@@ -617,7 +681,22 @@ fun DownloadsSubScreen(
         }
 
         if (savedPackages.isNotEmpty()) {
-            item { Text("已保存的安装包 (${savedPackages.size})", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary) }
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("已保存的安装包 (${savedPackages.size})", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                    Surface(
+                        onClick = onDeleteAllSaved,
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                    ) {
+                        Text("全部删除", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                    }
+                }
+            }
             items(savedPackages, key = { it.id }) { pkg ->
                 BentoCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
                     Row(
