@@ -2,6 +2,8 @@ name: LC Store Android Build
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: ["main"]
   push:
     branches: ["main"]
     tags:
@@ -26,6 +28,19 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Verify Release Signing Secrets on Tag
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          LCSTORE_KEYSTORE_BASE64: ${{ secrets.LCSTORE_KEYSTORE_BASE64 }}
+          LCSTORE_KEYSTORE_PASS: ${{ secrets.LCSTORE_KEYSTORE_PASS }}
+          LCSTORE_KEY_ALIAS: ${{ secrets.LCSTORE_KEY_ALIAS }}
+          LCSTORE_KEY_PASS: ${{ secrets.LCSTORE_KEY_PASS }}
+        run: |
+          if [ -z "$LCSTORE_KEYSTORE_BASE64" ] || [ -z "$LCSTORE_KEYSTORE_PASS" ] || [ -z "$LCSTORE_KEY_ALIAS" ] || [ -z "$LCSTORE_KEY_PASS" ]; then
+            echo "::error::Missing release signing secrets for tag release; refusing to build unsigned/debug release."
+            exit 1
+          fi
+
       - name: Build Debug & Release APKs
         env:
           LCSTORE_KEYSTORE_BASE64: ${{ secrets.LCSTORE_KEYSTORE_BASE64 }}
@@ -37,21 +52,23 @@ jobs:
             export LCSTORE_KEYSTORE_PATH="$RUNNER_TEMP/lcstore-release.p12"
             printf '%s' "$LCSTORE_KEYSTORE_BASE64" | base64 --decode > "$LCSTORE_KEYSTORE_PATH"
           fi
-          ./gradlew :app:assembleDebug :app:assembleRelease --console=plain
+          ./gradlew :app:assembleDebug :app:assembleRelease :app:lintDebug --console=plain
 
-      - name: Rename APKs
+      - name: Rename APKs & Generate Checksums
         run: |
           mkdir -p dist
           VERSION=$(grep 'versionName =' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
           cp app/build/outputs/apk/release/*.apk "dist/LCStore-v${VERSION}-release.apk"
           cp app/build/outputs/apk/debug/*.apk "dist/LCStore-v${VERSION}-debug.apk"
+          (cd dist && sha256sum "LCStore-v${VERSION}-release.apk" > SHA256SUMS.txt)
           ls -lh dist/
+          cat dist/SHA256SUMS.txt
 
       - name: Upload APK Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: lc-store-apks
-          path: dist/*.apk
+          path: dist/*
           if-no-files-found: error
 
       - name: Publish Release on Tag
@@ -59,6 +76,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" dist/*.apk \
+          VERSION=$(grep 'versionName =' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
+          gh release create "${GITHUB_REF_NAME}" \
+            "dist/LCStore-v${VERSION}-release.apk" \
+            "dist/SHA256SUMS.txt" \
             --title "LC Store ${GITHUB_REF_NAME}" \
             --generate-notes

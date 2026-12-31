@@ -18,8 +18,8 @@ android {
         applicationId = "com.lcstore.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 330
-        versionName = "3.0.0"
+        versionCode = 331
+        versionName = "3.0.1"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
@@ -67,18 +67,13 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = if (hasReleaseSigning) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("debug")
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
             }
         }
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
-            if (hasReleaseSigning) {
-                signingConfig = signingConfigs.getByName("release")
-            }
         }
     }
 

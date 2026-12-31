@@ -41,7 +41,7 @@ internal class FavoritesRepositoryImpl(private val preferences: PreferencesDataS
 
     private fun decode(raw: String?): List<FavoriteApp> = raw?.takeIf(String::isNotBlank)?.let {
         runCatching { json.decodeFromString<List<Stored>>(it) }.getOrNull()
-    }.orEmpty().filter { it.packageName.isNotBlank() && it.appId != 0L }
+    }.orEmpty().filter { it.packageName.isNotBlank() || it.openLink.isNotBlank() }
         .map { FavoriteApp(it.appId, it.packageName, it.displayName, it.icon, it.source, it.openLink, it.addedAt) }
 
     @Serializable

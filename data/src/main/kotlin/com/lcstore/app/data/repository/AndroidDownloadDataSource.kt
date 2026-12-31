@@ -144,9 +144,17 @@ internal class AndroidDownloadDataSource(
                 if (existing.any { it.phase in ActivePhases }) return@withLock null
                 // 旧任务完全退出后才能复用暂存数据或删除记录。
                 existing.forEach { stopActiveTask(it.id) }
-                // 暂停/失败的同版本任务保留原 id，复用暂存数据实现断点续传；其余记录清掉
-                val resumable = existing.lastOrNull {
-                    it.phase in ResumablePhases
+                // 仅当同一来源且下载地址一致时复用暂停/失败的暂存数据，避免切源下载时误用旧渠道残留文件
+                val nextRequestPreview = meta.toInstallRequest(
+                    id = "preview",
+                    saveToDownloads = saveToDownloads,
+                    deltaUpdateEnabled = deltaUpdateEnabled,
+                    deleteAfterUpdate = deleteAfterUpdate,
+                )
+                val resumable = existing.lastOrNull { record ->
+                    record.phase in ResumablePhases &&
+                        record.request.marketSource == meta.source &&
+                        record.request.artifacts.map { it.source } == nextRequestPreview.artifacts.map { it.source }
                 }
                 existing.forEach { stale ->
                     if (stale.id == resumable?.id) return@forEach

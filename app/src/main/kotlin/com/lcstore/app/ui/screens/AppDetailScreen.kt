@@ -104,7 +104,7 @@ fun AppDetailScreen(
     var activeTab by remember { mutableIntStateOf(0) }
     var previewScreenshotUrl by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(activeTab, app?.packageName) {
+    LaunchedEffect(activeTab, app?.packageName, app?.source, app?.appId) {
         if (activeTab == 1 && state.historicalVersions.isEmpty() && !state.isLoadingHistory) {
             onLoadHistory(null)
         } else if (activeTab == 2 && state.comments.isEmpty() && !state.isLoadingComments) {

@@ -1,6 +1,7 @@
 package com.lcstore.app.data.install
 
 import android.content.Context
+import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import com.lcstore.app.data.install.network.ArtifactSourceReader
@@ -9,7 +10,9 @@ import com.lcstore.app.data.install.storage.addStagingBytes
 import com.lcstore.app.domain.model.install.InstallFailureCode
 import com.lcstore.app.domain.model.install.InstallRequest
 import com.lcstore.app.domain.model.install.InstallSource
+import com.lcstore.app.domain.model.market.AppSource
 import java.io.File
+import java.security.MessageDigest
 
 /** 把请求的全部远端 artifact 断点续传暂存到本地，返回与 artifacts 对齐的暂存文件（本地源为 null）。 */
 internal class PackageStagingDownloader(
@@ -84,15 +87,12 @@ internal class PackageStagingDownloader(
         val baseIndex = request.artifacts.indexOfFirst { it.name.equals("base.apk", ignoreCase = true) }
         if (baseIndex < 0) return
         val file = staged.getOrNull(baseIndex)?.takeIf(File::isFile) ?: return
-        val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            context.packageManager.getPackageArchiveInfo(file.path, PackageManager.PackageInfoFlags.of(0L))
-        } else {
-            @Suppress("DEPRECATION")
-            context.packageManager.getPackageArchiveInfo(file.path, 0)
-        } ?: throw InstallPipelineException(
-            InstallFailureCode.INTEGRITY,
-            "Downloaded base APK cannot be parsed",
-        )
+        val isSelfUpdate = request.packageName == context.packageName
+        val info = readArchivePackageInfo(file.path, includeSignatures = isSelfUpdate)
+            ?: throw InstallPipelineException(
+                InstallFailureCode.INTEGRITY,
+                "Downloaded base APK cannot be parsed",
+            )
         val actualVersion = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             info.longVersionCode
         } else {
@@ -105,12 +105,79 @@ internal class PackageStagingDownloader(
                 "Downloaded package mismatch: expected ${request.packageName}, got ${info.packageName}",
             )
         }
-        if (request.versionCode > 0L && actualVersion != request.versionCode) {
-            throw InstallPipelineException(
-                InstallFailureCode.INTEGRITY,
-                "Downloaded version mismatch: expected ${request.versionCode}, got $actualVersion",
-            )
+        if (isSelfUpdate) {
+            val expectedSigners = readInstalledSignerDigests(context.packageName)
+            val archiveSigners = extractSignerDigests(info)
+            if (expectedSigners.isEmpty() || archiveSigners.isEmpty() || archiveSigners != expectedSigners) {
+                throw InstallPipelineException(
+                    InstallFailureCode.INTEGRITY,
+                    "Self-update APK signature does not match current app",
+                )
+            }
         }
+        if (request.versionCode > 0L) {
+            val strictVersionMatch = isSelfUpdate || request.marketSource == AppSource.GOOGLE
+            val versionInvalid = if (strictVersionMatch) {
+                actualVersion != request.versionCode
+            } else {
+                // 第三方市场 CDN 偶发比接口元信息略新，仅拦截降级/过期包，避免误杀正常可装新版
+                actualVersion < request.versionCode
+            }
+            if (versionInvalid) {
+                throw InstallPipelineException(
+                    InstallFailureCode.INTEGRITY,
+                    "Downloaded version mismatch: expected ${request.versionCode}, got $actualVersion",
+                )
+            }
+        }
+    }
+
+    private fun readArchivePackageInfo(path: String, includeSignatures: Boolean): PackageInfo? {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val flags = if (includeSignatures) PackageManager.GET_SIGNING_CERTIFICATES.toLong() else 0L
+            context.packageManager.getPackageArchiveInfo(path, PackageManager.PackageInfoFlags.of(flags))
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val flags = if (includeSignatures) PackageManager.GET_SIGNING_CERTIFICATES else 0
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageArchiveInfo(path, flags)
+        } else {
+            @Suppress("DEPRECATION")
+            val flags = if (includeSignatures) PackageManager.GET_SIGNATURES else 0
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageArchiveInfo(path, flags)
+        }
+    }
+
+    private fun readInstalledSignerDigests(packageName: String): Set<String> {
+        val info = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.getPackageInfo(
+                    packageName,
+                    PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()),
+                )
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageInfo(packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageInfo(packageName, PackageManager.GET_SIGNATURES)
+            }
+        }.getOrNull() ?: return emptySet()
+        return extractSignerDigests(info)
+    }
+
+    private fun extractSignerDigests(info: PackageInfo): Set<String> {
+        val raw = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val signingInfo = info.signingInfo ?: return emptySet()
+            if (signingInfo.hasMultipleSigners()) signingInfo.apkContentsSigners else signingInfo.signingCertificateHistory
+        } else {
+            @Suppress("DEPRECATION")
+            info.signatures
+        } ?: return emptySet()
+        val digest = MessageDigest.getInstance("SHA-256")
+        return raw.map { sig ->
+            digest.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) }
+        }.toSet()
     }
 
     fun clear(taskId: String) = staging.clear(taskId)

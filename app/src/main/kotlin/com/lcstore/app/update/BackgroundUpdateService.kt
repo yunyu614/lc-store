@@ -21,8 +21,8 @@ import com.lcstore.app.domain.repository.MarketSourceRepository
 import com.lcstore.app.domain.repository.UpdatePreferencesRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
@@ -52,12 +52,20 @@ class BackgroundUpdateJobService : JobService(), KoinComponent {
     private val downloads: DownloadRepository by inject()
     private val installerPrefs: InstallerPreferencesRepository by inject()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var activeJob: Job? = null
 
     override fun onStartJob(params: JobParameters?): Boolean {
-        scope.launch {
+        activeJob?.cancel()
+        activeJob = scope.launch {
             try {
+                val uiPrefs = getSharedPreferences("lcstore_ui_prefs", Context.MODE_PRIVATE)
+                val configuredSources = uiPrefs.getString("update_sources", null)
+                    ?.split(',')
+                    ?.mapNotNull { name -> runCatching { AppSource.valueOf(name) }.getOrNull() }
+                    ?.takeIf { it.isNotEmpty() }
+                    ?: listOf(AppSource.XIAOMI, AppSource.WANDOUJIA, AppSource.FDROID)
                 val merged = linkedMapOf<String, MarketAppInfo>()
-                for (source in listOf(AppSource.XIAOMI, AppSource.WANDOUJIA, AppSource.FDROID)) {
+                for (source in configuredSources) {
                     runCatching {
                         marketSource.checkUpdatesFlow(source).collect { batch ->
                             for (item in batch) {
@@ -72,7 +80,6 @@ class BackgroundUpdateJobService : JobService(), KoinComponent {
                 }
                 if (merged.isEmpty()) return@launch
 
-                val uiPrefs = getSharedPreferences("lcstore_ui_prefs", Context.MODE_PRIVATE)
                 val autoDownload = uiPrefs.getBoolean("auto_download_updates", true)
                 val mode = runCatching { installerPrefs.mode() }.getOrDefault(InstallerMode.STANDARD)
                 val canSilentInstall = mode in setOf(InstallerMode.SHIZUKU, InstallerMode.DHIZUKU, InstallerMode.ROOT)
@@ -114,7 +121,8 @@ class BackgroundUpdateJobService : JobService(), KoinComponent {
     }
 
     override fun onStopJob(params: JobParameters?): Boolean {
-        scope.cancel()
+        activeJob?.cancel()
+        activeJob = null
         return true
     }
 
