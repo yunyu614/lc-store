@@ -57,6 +57,10 @@ internal class AppUpdateRepositoryImpl(
         val downloadUrl = mirror?.map(asset.browserDownloadUrl) ?: asset.browserDownloadUrl
         val identity = if (assetCode > 0L) null else inspect(downloadUrl, asset.size)
         val versionCode = assetCode.takeIf { it > 0L } ?: identity?.versionCode ?: 0L
+        val sha256 = asset.digest.removePrefix("sha256:")
+            .takeIf { it.matches(Regex("[0-9a-fA-F]{64}")) }
+            ?.lowercase()
+            .orEmpty()
         AppUpdateInfo(
             versionName = identity?.versionName?.takeIf { it.isNotBlank() } ?: tagVersion,
             versionCode = versionCode,
@@ -65,6 +69,7 @@ internal class AppUpdateRepositoryImpl(
             assetName = asset.name,
             downloadUrl = downloadUrl,
             size = asset.size.takeIf { it > 0L } ?: identity?.size ?: 0L,
+            sha256 = sha256,
         )
     }
 
@@ -101,6 +106,7 @@ internal class AppUpdateRepositoryImpl(
         val name: String = "",
         @SerialName("browser_download_url") val browserDownloadUrl: String = "",
         val size: Long = 0L,
+        val digest: String = "",
     )
 
     private companion object {

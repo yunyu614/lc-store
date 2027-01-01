@@ -9,4 +9,5 @@ data class AppUpdateInfo(
     val assetName: String,
     val downloadUrl: String,
     val size: Long,
+    val sha256: String = "",
 )

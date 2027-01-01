@@ -18,8 +18,8 @@ android {
         applicationId = "com.lcstore.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 331
-        versionName = "3.0.1"
+        versionCode = 332
+        versionName = "3.0.2"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
@@ -129,4 +129,5 @@ dependencies {
     implementation(libs.hiddenapibypass)
     implementation(libs.rikka.shizuku.api)
     implementation(libs.rikka.shizuku.provider)
+    implementation(libs.dhizuku.api)
 }
