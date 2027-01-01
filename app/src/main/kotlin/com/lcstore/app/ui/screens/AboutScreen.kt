@@ -214,9 +214,9 @@ fun AboutScreen(
                     Text(
                         text = """
                         1. 零中转服务器：LC Store 为纯客户端工具，不设立、不运营、不托管任何第三方应用安装包服务器。
-                        2. 数据源直连：应用内展示的所有元数据、图标、截图、评论以及 APK / 增量差分补丁，均由用户设备直接连接对应官方商店或开源软件仓库获取。
-                        3. 原包与安全：客户端不会对任何安装包进行二次打包、注入或篡改；差分更新均在本机基于已安装原版 APK 合成。
-                        4. 版权归属：所有应用、商标、图标及内容的版权均归各自原厂商或开发者所有。本项目仅供技术学习与交流使用，严禁用于任何商业或非法用途。
+                        2. 对应源获取：应用内展示的元数据、图标、截图、评论以及 APK / 增量差分补丁主要直连对应应用市场或开源仓库；部分源使用镜像或第三方聚合站。
+                        3. 原包与安全：客户端不会向安装包注入代码或修改内容；差分更新均在本机基于已安装原版 APK 合成，并在源提供摘要时校验。
+                        4. 版权归属：所有应用、商标、图标及内容的版权均归各自原厂商或开发者所有。请遵守 GPL-3.0 许可证及当地法律法规，不得用于非法用途。
                         """.trimIndent(),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -241,10 +241,11 @@ fun AboutScreen(
                     }
                     val credits = listOf(
                         Triple("BeiChen-CN/Trove", "核心功能灵感、多源聚合与底层安装框架参考", "https://github.com/BeiChen-CN/Trove"),
+                        Triple("GNU GPL v3.0", "LC Store 项目许可证", "https://github.com/yunyu614/lc-store/blob/main/LICENSE"),
                         Triple("AuroraOSS/gplayapi", "Google Play 商店协议支持（GPL-3.0-or-later）", "https://gitlab.com/AuroraOSS/gplayapi"),
                         Triple("RikkaApps/Shizuku", "免 Root 系统级静默安装框架", "https://github.com/RikkaApps/Shizuku"),
                         Triple("iamr0s/Dhizuku", "设备所有者静默安装支持", "https://github.com/iamr0s/Dhizuku"),
-                        Triple("chrisbanes/haze", "液态玻璃与实时毛玻璃模糊视效", "https://github.com/chrisbanes/haze"),
+                        Triple("Kyant0/AndroidLiquidGlass", "液态玻璃、毛玻璃与形状效果", "https://github.com/Kyant0/AndroidLiquidGlass"),
                         Triple("LSPosed/AndroidHiddenApiBypass", "Android 隐藏接口兼容支持", "https://github.com/LSPosed/AndroidHiddenApiBypass"),
                         Triple("coil-kt/coil", "应用图标与详情截图高效加载", "https://github.com/coil-kt/coil"),
                         Triple("JetBrains/ktor & square/okhttp", "多源网络请求与断点续传下载引擎", "https://github.com/ktorio/ktor"),

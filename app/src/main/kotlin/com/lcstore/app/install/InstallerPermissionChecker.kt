@@ -3,11 +3,15 @@ package com.lcstore.app.install
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import com.rosan.dhizuku.api.Dhizuku
 import com.lcstore.app.domain.model.installer.InstallerMode
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import rikka.shizuku.Shizuku
+import java.util.concurrent.TimeUnit
 
 sealed interface InstallerCheckResult {
     data object Ready : InstallerCheckResult
@@ -54,7 +58,20 @@ object InstallerPermissionChecker {
                     reason = "当前设备未安装 Dhizuku 应用。请先安装并激活 Dhizuku 设备所有者权限后再切换此模式。",
                 )
             } else {
-                InstallerCheckResult.Ready
+                val active = withContext(Dispatchers.IO) {
+                    runCatching {
+                        Dhizuku.init(context.applicationContext) &&
+                            Dhizuku.getOwnerPackageName().isNotBlank()
+                    }.getOrDefault(false)
+                }
+                if (active) {
+                    InstallerCheckResult.Ready
+                } else {
+                    InstallerCheckResult.Unavailable(
+                        title = "Dhizuku 未激活",
+                        reason = "已安装 Dhizuku，但未检测到设备所有者/资料所有者服务。请先在 Dhizuku 中完成激活，再切换此模式。",
+                    )
+                }
             }
         }
 
@@ -93,13 +110,38 @@ object InstallerPermissionChecker {
         }.getOrDefault(false)
 
     private suspend fun checkRootAccess(): Boolean = withContext(Dispatchers.IO) {
-        withTimeoutOrNull(3000L) {
-            runCatching {
-                val proc = ProcessBuilder("su", "-c", "id").redirectErrorStream(true).start()
-                val out = proc.inputStream.bufferedReader().use { it.readText() }
-                val exit = proc.waitFor()
-                exit == 0 && out.contains("uid=0")
-            }.getOrDefault(false)
-        } ?: false
+        val process = runCatching {
+            ProcessBuilder("su", "-c", "id").redirectErrorStream(true).start()
+        }.getOrNull() ?: return@withContext false
+        try {
+            val output = CompletableDeferred<String>()
+            Thread({
+                try {
+                    val text = process.inputStream.bufferedReader().use { it.readText() }
+                    output.complete(text)
+                } catch (error: Throwable) {
+                    output.completeExceptionally(error)
+                }
+            }, "lcstore-root-check").apply {
+                isDaemon = true
+                start()
+            }
+            val text = withTimeoutOrNull(ROOT_CHECK_TIMEOUT_MS) {
+                try {
+                    output.await()
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Throwable) {
+                    null
+                }
+            } ?: return@withContext false
+            val exited = process.waitFor(ROOT_EXIT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            exited && text.contains("uid=0")
+        } finally {
+            process.destroy()
+        }
     }
+
+    private const val ROOT_CHECK_TIMEOUT_MS = 3_000L
+    private const val ROOT_EXIT_TIMEOUT_MS = 500L
 }

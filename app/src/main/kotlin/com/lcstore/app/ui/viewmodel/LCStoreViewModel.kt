@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lcstore.app.BuildConfig
 import com.lcstore.app.domain.model.download.DownloadMeta
+import com.lcstore.app.domain.model.download.DownloadPart
 import com.lcstore.app.domain.model.download.DownloadPhase
 import com.lcstore.app.domain.model.download.DownloadState
 import com.lcstore.app.domain.model.install.InstallUserAction
@@ -203,6 +204,7 @@ data class SelfUpdateInfo(
     val apkSize: Long,
     val htmlUrl: String,
     val assetName: String = "",
+    val sha256: String = "",
 )
 
 @Serializable
@@ -219,7 +221,6 @@ data class SettingsUiState(
     val liquidGlassQuality: LiquidGlassQuality = LiquidGlassQuality.ULTRA,
     val autoTranslateEnabled: Boolean = true,
     val autoUpdateEnabled: Boolean = false,
-    val autoDownloadUpdates: Boolean = true,
     val autoUpdateWifiOnly: Boolean = true,
     val downloadConcurrency: Int = 2,
     val confirmInstallerOnInstall: Boolean = false,
@@ -301,7 +302,6 @@ class LCStoreViewModel(
             }.getOrDefault(LiquidGlassQuality.ULTRA),
             autoTranslateEnabled = uiPrefs.getBoolean("auto_translate", true),
             autoUpdateEnabled = uiPrefs.getBoolean("auto_update_enabled", false),
-            autoDownloadUpdates = uiPrefs.getBoolean("auto_download_updates", true),
             autoUpdateWifiOnly = uiPrefs.getBoolean("auto_update_wifi_only", true),
             downloadConcurrency = uiPrefs.getInt("download_concurrency", 2).coerceIn(1, 3),
             confirmInstallerOnInstall = uiPrefs.getBoolean("confirm_installer_on_install", false),
@@ -533,6 +533,15 @@ class LCStoreViewModel(
                 versionCode = info.versionCode.takeIf { it > 0L } ?: 0L,
                 url = info.downloadUrl,
                 size = info.apkSize,
+                parts = listOf(
+                    DownloadPart(
+                        name = "base.apk",
+                        type = "base",
+                        url = info.downloadUrl,
+                        size = info.apkSize,
+                        hash = info.sha256,
+                    ),
+                ),
                 source = AppSource.GITHUB,
             )
             downloads.start(meta, installAfterDownload = true)
@@ -681,6 +690,7 @@ class LCStoreViewModel(
                     apkSize = latest.size,
                     htmlUrl = latest.releaseUrl,
                     assetName = latest.assetName,
+                    sha256 = latest.sha256,
                 )
             }
         }
@@ -798,12 +808,6 @@ class LCStoreViewModel(
         _settings.update { it.copy(autoUpdateEnabled = enabled) }
         AutoUpdateScheduler.sync(context, enabled, _settings.value.autoUpdateWifiOnly)
         showToast(if (enabled) "已开启后台定期自动更新" else "已关闭后台自动更新")
-    }
-
-    fun setAutoDownloadUpdates(enabled: Boolean) {
-        uiPrefs.edit().putBoolean("auto_download_updates", enabled).apply()
-        _settings.update { it.copy(autoDownloadUpdates = enabled) }
-        showToast(if (enabled) "检测到新版将自动在后台下载" else "已切换为仅通知提醒，不自动下载")
     }
 
     fun setDownloadConcurrency(count: Int) {
@@ -1552,7 +1556,9 @@ class LCStoreViewModel(
         _detail.value = DetailUiState(
             app = app,
             isLoading = true,
-            isFavorite = favorites.value.any { it.packageName == app.packageName && it.source == app.source },
+            isFavorite = favorites.value.any {
+                it.packageName == app.packageName && it.source == app.source && it.appId == app.appId
+            },
         )
         detailJob = viewModelScope.launch {
             val externalQuery = app.openLink.takeIf { it.isNotBlank() }

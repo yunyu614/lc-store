@@ -473,19 +473,26 @@ internal class AndroidDownloadDataSource(
     private suspend fun confirmInstall(taskId: String) {
         val record = tasks.get(taskId) ?: return
         if (record.phase !in PendingResultPhases) return
+        val isExternalInstaller = record.externalInstallerPackage != null
+        // 第三方安装器没有 PackageInstaller 回调，用户取消后只能靠超时收敛。
+        // 标准安装的 AWAITING_USER_ACTION 由用户掌握，不能按超时判失败。
+        if (record.phase == DownloadPhase.AWAITING_USER_ACTION && !isExternalInstaller) return
         val packageName = record.request.packageName
         val expected = record.request.versionCode
         // 特权模式无需用户交互，很快就该有结果；标准模式要留出系统确认弹窗的时间
-        val timeout = if (preferences.mode() in PrivilegedModes) {
-            PRIVILEGED_CONFIRM_TIMEOUT_MS
-        } else {
-            STANDARD_CONFIRM_TIMEOUT_MS
+        val timeout = when {
+            isExternalInstaller -> EXTERNAL_INSTALL_CONFIRM_TIMEOUT_MS
+            preferences.mode() in PrivilegedModes -> PRIVILEGED_CONFIRM_TIMEOUT_MS
+            else -> STANDARD_CONFIRM_TIMEOUT_MS
         }
         var elapsed = 0L
         while (elapsed < timeout) {
-            // 转入 AWAITING_USER_ACTION 后进度由用户掌握，不能按超时判失败
             val current = tasks.get(taskId) ?: return
-            if (current.phase != DownloadPhase.INSTALLING) return
+            if (isExternalInstaller) {
+                if (current.phase !in PendingResultPhases) return
+            } else if (current.phase != DownloadPhase.INSTALLING) {
+                return
+            }
             val installed = runCatching { packages.freshInstalledVersionCode(packageName) }.getOrNull()
             if (installed != null && (expected <= 0L || installed >= expected)) {
                 onPackageChanged(packageName)
@@ -494,7 +501,10 @@ internal class AndroidDownloadDataSource(
             delay(INSTALL_CONFIRM_INTERVAL_MS)
             elapsed += INSTALL_CONFIRM_INTERVAL_MS
         }
-        timeOutInstall(taskId, "安装结果未回传，请重试")
+        timeOutInstall(
+            taskId,
+            if (isExternalInstaller) "第三方安装器未返回结果，已保留安装包，可重新安装" else "安装结果未回传，请重试",
+        )
     }
 
     /** 无回执的 INSTALLING / AWAITING_USER_ACTION 收敛回可操作相位：有本地包退回 DOWNLOADED，否则判失败。 */
@@ -939,6 +949,7 @@ internal class AndroidDownloadDataSource(
         val PrivilegedModes = setOf(InstallerMode.ROOT, InstallerMode.SHIZUKU, InstallerMode.DHIZUKU)
         const val PRIVILEGED_CONFIRM_TIMEOUT_MS = 30_000L
         const val STANDARD_CONFIRM_TIMEOUT_MS = 180_000L
+        const val EXTERNAL_INSTALL_CONFIRM_TIMEOUT_MS = 300_000L
         const val INSTALL_CONFIRM_INTERVAL_MS = 400L
         const val STALE_INSTALL_AGE_MS = 30 * 60 * 1000L
     }

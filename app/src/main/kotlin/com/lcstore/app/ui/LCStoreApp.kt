@@ -502,7 +502,6 @@ fun LCStoreApp(
                                         onSelectThirdPartyInstaller = viewModel::selectThirdPartyInstaller,
                                         onSetConfirmInstallerOnInstall = viewModel::setConfirmInstallerOnInstall,
                                         onSetAutoUpdateEnabled = viewModel::setAutoUpdateEnabled,
-                                        onSetAutoDownloadUpdates = viewModel::setAutoDownloadUpdates,
                                         onSetAutoUpdateWifiOnly = viewModel::setAutoUpdateWifiOnly,
                                         onSetDownloadConcurrency = viewModel::setDownloadConcurrency,
                                         onSetDeleteAfterInstall = viewModel::setDeleteAfterInstall,

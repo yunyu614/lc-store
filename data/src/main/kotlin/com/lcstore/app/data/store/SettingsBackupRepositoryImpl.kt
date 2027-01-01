@@ -136,11 +136,13 @@ internal class SettingsBackupRepositoryImpl(private val preferences: BackupPrefe
         val items = runCatching { BackupJson.parseToJsonElement(value) as? JsonArray }.getOrNull() ?: return false
         return items.size <= 500 && items.all { item ->
             val fields = item as? JsonObject ?: return@all false
-            val packageName = fields["packageName"] as? JsonPrimitive
-            val appId = (fields["appId"] as? JsonPrimitive)?.content?.toLongOrNull()
+            val packageName = (fields["packageName"] as? JsonPrimitive)?.content.orEmpty()
+            val appId = (fields["appId"] as? JsonPrimitive)?.content?.toLongOrNull() ?: return@all false
             val link = (fields["openLink"] as? JsonPrimitive)?.content.orEmpty()
-            packageName != null && packageName.isString && PackageName.matches(packageName.content) &&
-                appId != null && appId > 0 && AppSource.fromToken((fields["source"] as? JsonPrimitive)?.content) != null &&
+            val hasPackage = packageName.isNotBlank() && PackageName.matches(packageName)
+            val hasLink = link.startsWith("https://")
+            (hasPackage || hasLink) &&
+                appId >= 0 && AppSource.fromToken((fields["source"] as? JsonPrimitive)?.content) != null &&
                 (link.isEmpty() || link.startsWith("https://")) && fields.keys.all { it in FavoriteFields }
         }
     }

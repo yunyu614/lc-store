@@ -238,7 +238,7 @@ fun SourcePill(
         Text(
             text = if (showNewTag && meta.isNewInLCStore) "${meta.shortTitle} · NEW" else meta.shortTitle,
             style = MaterialTheme.typography.labelSmall,
-            color = meta.accent,
+            color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

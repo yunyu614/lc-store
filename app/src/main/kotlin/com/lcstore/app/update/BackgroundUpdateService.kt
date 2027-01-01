@@ -12,11 +12,8 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
 import com.lcstore.app.MainActivity
-import com.lcstore.app.domain.model.installer.InstallerMode
 import com.lcstore.app.domain.model.market.AppSource
 import com.lcstore.app.domain.model.market.MarketAppInfo
-import com.lcstore.app.domain.repository.DownloadRepository
-import com.lcstore.app.domain.repository.InstallerPreferencesRepository
 import com.lcstore.app.domain.repository.MarketSourceRepository
 import com.lcstore.app.domain.repository.UpdatePreferencesRepository
 import kotlinx.coroutines.CoroutineScope
@@ -49,8 +46,6 @@ object AutoUpdateScheduler {
 class BackgroundUpdateJobService : JobService(), KoinComponent {
     private val marketSource: MarketSourceRepository by inject()
     private val updatePrefs: UpdatePreferencesRepository by inject()
-    private val downloads: DownloadRepository by inject()
-    private val installerPrefs: InstallerPreferencesRepository by inject()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var activeJob: Job? = null
 
@@ -80,39 +75,12 @@ class BackgroundUpdateJobService : JobService(), KoinComponent {
                 }
                 if (merged.isEmpty()) return@launch
 
-                val autoDownload = uiPrefs.getBoolean("auto_download_updates", true)
-                val mode = runCatching { installerPrefs.mode() }.getOrDefault(InstallerMode.STANDARD)
-                val canSilentInstall = mode in setOf(InstallerMode.SHIZUKU, InstallerMode.DHIZUKU, InstallerMode.ROOT)
-
-                if (autoDownload) {
-                    var queued = 0
-                    for (app in merged.values) {
-                        runCatching {
-                            val meta = marketSource.downloadUpdateMeta(app.source, app)
-                            // Silent installers auto-install in background; standard installer pre-downloads APKs
-                            downloads.start(meta, installAfterDownload = canSilentInstall)
-                            queued++
-                        }
-                    }
-                    if (queued > 0) {
-                        val title = if (canSilentInstall) {
-                            "LC Store 正在后台静默更新 $queued 款应用"
-                        } else {
-                            "LC Store 已开始后台下载 $queued 款应用更新"
-                        }
-                        val text = if (canSilentInstall) {
-                            "检测到新版本并已通过 ${mode.name} 自动更新"
-                        } else {
-                            "下载完成后点击进入下载管理中心即可一键安装"
-                        }
-                        postUpdateNotification(title, text)
-                    }
-                } else {
-                    postUpdateNotification(
-                        title = "LC Store 发现 ${merged.size} 个应用可更新",
-                        text = "点击打开 LC Store 查看并一键更新",
-                    )
-                }
+                // Android 12+ 不允许后台 JobService 直接启动下载/安装前台服务。
+                // 后台只负责发现更新并通知；下载与安装由用户打开应用后确认。
+                postUpdateNotification(
+                    title = "LC Store 发现 ${merged.size} 个应用可更新",
+                    text = "后台仅检查并通知，点击打开 LC Store 更新",
+                )
             } finally {
                 jobFinished(params, false)
             }

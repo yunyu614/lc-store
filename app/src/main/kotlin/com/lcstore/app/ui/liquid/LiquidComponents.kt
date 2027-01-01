@@ -55,6 +55,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -527,6 +529,7 @@ fun LiquidGlassDock(
                                 .weight(1f)
                                 .fillMaxHeight()
                                 .clip(Capsule())
+                                .semantics { selected = isSelected }
                                 .clickable(
                                     interactionSource = null,
                                     indication = null,
@@ -585,7 +588,7 @@ fun LiquidGlassDock(
 }
 
 /**
- * Floating Liquid Glass Toast Pill replacing Haze FrostedPillToast.
+ * Floating Liquid Glass Toast Pill.
  */
 @Composable
 fun LiquidToastPill(

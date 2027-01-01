@@ -139,7 +139,6 @@ fun MineScreen(
     onSelectThirdPartyInstaller: (InstallerCandidate) -> Unit,
     onSetConfirmInstallerOnInstall: (Boolean) -> Unit,
     onSetAutoUpdateEnabled: (Boolean) -> Unit,
-    onSetAutoDownloadUpdates: (Boolean) -> Unit,
     onSetAutoUpdateWifiOnly: (Boolean) -> Unit,
     onSetDownloadConcurrency: (Int) -> Unit,
     onSetDeleteAfterInstall: (Boolean) -> Unit,
@@ -706,17 +705,11 @@ fun MineScreen(
                             }
                             Switch(checked = settingsState.autoUpdateEnabled, onCheckedChange = onSetAutoUpdateEnabled)
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("后台自动下载并更新", style = MaterialTheme.typography.bodyLarge)
-                                Text("Shizuku/Root 自动静默安装；标准模式后台预下载到下载中心", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Switch(checked = settingsState.autoDownloadUpdates, onCheckedChange = onSetAutoDownloadUpdates)
-                        }
+                        Text(
+                            "后台任务只检查并发送通知；下载与安装由你打开应用后确认（Android 12+ 不再从后台直接启动下载服务）。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -784,7 +777,7 @@ fun MineScreen(
                         var importDraft by remember { mutableStateOf("") }
                         Text("配置备份与还原", style = MaterialTheme.typography.titleLarge)
                         Text(
-                            "可将所有偏好设置、代理规则与镜像配置导出到剪贴板，或粘贴 JSON 还原。",
+                            "当前备份包含忽略列表、发布源/频道、收藏等已支持配置；不包含主题、安装器、代理、翻译密钥、GitHub 令牌和搜索/更新源选择。导出内容会复制到剪贴板。",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
